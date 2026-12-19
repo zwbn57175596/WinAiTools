@@ -2,19 +2,43 @@
 
 Windows 桌面上配合 AI 编程助手使用的小工具集。
 
-> 状态：设计已批准，还没有代码。见[设计文档](docs/superpowers/specs/2026-12-19-session-overlay-design.md)。
+> 状态：会话浮窗第一版可用。[设计文档](docs/superpowers/specs/2026-12-19-session-overlay-design.md) · [小试验结论](docs/spikes.md)
 
-## 第一个工具：Claude Code 会话浮窗（规划中）
+## Claude Code 会话浮窗
 
-常驻屏幕的小浮窗，平时缩在屏幕边缘，鼠标悬停时展开：
+Claude Code 跑在 WSL 里，你在浏览器或游戏里。会话一开始等你，屏幕顶部就亮起洋红色横条并响一声；2 分钟没处理再响一次。
 
-- **会话简报**：每个正在运行的 Claude Code 会话只占一行，例如 `crypto_backtest · Bash: pytest… · 2m`
-- **中断提示**：会话等你确认或批准时变色、弹出提示
-- **批准 / 拒绝**：不用切回终端，直接在浮窗里处理工具调用请求
-- **选项交互**：Claude 提问（AskUserQuestion）时，把选项显示成可点的卡片
-- **输入框**：需要时直接在浮窗里输入回复
+- **平时**：顶部一个小胶囊，每个会话一个点。青色在干活，绿色干完了，洋红在等你，灰色表示半小时没动静。
+- **悬停 0.3 秒**：展开成列表，每个会话一行。
+- **点某一行**：批准或拒绝命令、答选项题、打字回复空闲的会话，或跳到终端。
 
-风格方向：现代、赛博朋克（霓虹色、等宽字体、扫描线），交互参考"灵动岛"式的顶部胶囊。
+浮窗弹出时不抢键盘，只有点了输入框才接受输入。Windows Terminal 在最前面时不出声，选项题也直接留在终端里答。超时、出错或浮窗没开，一律交回终端，绝不自动批准。
+
+### 安装和启动
+
+```bash
+scripts/deploy.sh                  # 复制到 %LOCALAPPDATA%\WinAiTools 并启动，更新代码后也用它
+python3 hooks/install.py install   # 把钩子加进 ~/.claude/settings.json（先备份）
+```
+
+需要 Windows 上有 Node。静音、开机自动启动和退出在托盘图标的菜单里；静音在重启后会取消。
+
+### 卸载
+
+```bash
+python3 hooks/install.py uninstall  # 只删自己的钩子
+scripts/deploy.sh --stop
+```
+
+先在托盘菜单里关掉开机自动启动，最后删除 `%LOCALAPPDATA%\WinAiTools`。
+
+### 已知限制
+
+- 独占全屏的游戏会盖住浮窗，只能听到声音。把游戏设成无边框窗口就能看到。
+- "跳到终端"只调出 Windows Terminal 窗口，不会切到对应的标签页。
+- 在终端里批准一条要跑很久的命令，浮窗的卡片要等命令跑完才消失。
+- 浮窗没开时开始等待的会话，要等下一次动静才会出现。
+- `claude -p` 之类的非交互会话不显示。
 
 ## 运行环境
 
@@ -29,7 +53,7 @@ WSL 里的钩子脚本（Python）和 Windows 上的浮窗（Electron）通过 `
 
 | 项目 | 技术栈 | WSL | 批准 | 选项 / 输入 | 备注 |
 |---|---|---|---|---|---|
-| [DesktopAssistant](https://github.com/jbstinson/DesktopAssistant) | Tauri + Rust | 能用，需手动配钩子 | ✅ | ❌ | 桌宠风格（3D 骷髅）+ 深色面板；**正在试用** |
+| [DesktopAssistant](https://github.com/jbstinson/DesktopAssistant) | Tauri + Rust | 能用，需手动配钩子 | ✅ | ❌ | 桌宠风格 + 深色面板；批准实测可用 |
 | [AgentBar-Windows](https://github.com/michalstrnadel/AgentBar-Windows) | .NET 8 WPF，MIT | ⚠️ 用 Windows 的 node.exe 跑钩子可以绕过进程号问题 | ❌ 实测 | ❌ 实测 | **已试用并卸载**：请求能送达，但界面一直不显示，答不了。安装时会静默改写 Windows 上 Claude、Codex、Gemini、Copilot 的配置，卸载程序不会还原。`permission.js` 的文件队列协议仍值得参考 |
 | [claude-notch-windows](https://github.com/frobinson47/claude-notch-windows) | Python + PySide6，MIT | 未知 | ⚠️ 实验功能 | ❌ | 可作为 fork 起点 |
 | [claudeusagewin](https://github.com/sr-kai/claudeusagewin) | C# WPF，MIT | ✅ | ❌ | ❌ | 只显示状态 |
@@ -37,19 +61,8 @@ WSL 里的钩子脚本（Python）和 Windows 上的浮窗（Electron）通过 `
 
 macOS 上可参考的交互设计：[AgentBar](https://github.com/michalstrnadel/AgentBar)、[Roll-Call](https://github.com/jinx1016/Roll-Call)、[agent-huddle](https://github.com/sylvain-elias/agent-huddle)、[jattends](https://github.com/msllrs/jattends)。
 
-**结论**：没有一个现成工具同时满足"WSL 支持 + 批准 + 选项交互 + 输入框"。如果 DesktopAssistant 试用不理想，就自己实现。
+**结论**：没有一个现成工具同时满足"WSL 支持 + 批准 + 选项交互 + 输入框"，所以自己实现。
 
-## 路线
+## 卸载 DesktopAssistant
 
-1. [x] 调研开源工具
-2. [x] 试用 DesktopAssistant：WSL 下批准可用，暂时保留
-3. [x] 试用 AgentBar-Windows：界面不显示，已卸载
-4. [x] 选定技术栈：Electron
-5. [ ] 做出浮窗原型：会话列表 + 批准
-6. [ ] 选项交互（AskUserQuestion）
-7. [ ] 输入框
-
-## 试用 DesktopAssistant 的回滚方法
-
-- 还原 WSL 配置：`cp ~/.claude/settings.json.bak-desktopassistant ~/.claude/settings.json`
-- 卸载：Windows 设置 › 应用 › DesktopAssistant › 卸载，然后删除 `%APPDATA%\DesktopAssistant`
+从 `~/.claude/settings.json` 里删掉命令含 `da-hook.exe` 的钩子，不要整份还原旧备份，否则会丢掉后来的改动。然后在 Windows 设置里卸载它，并删除 `%APPDATA%\DesktopAssistant`。

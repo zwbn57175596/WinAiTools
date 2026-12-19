@@ -2,13 +2,32 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Status
+## Commands
 
-The repository has no code yet: there are no build, lint or test commands. Update this file once a stack is chosen and the first code lands.
+```bash
+pytest hooks/tests -q                                  # WSL hooks and installer
+pytest hooks/tests/test_hook.py -k sigterm -q          # one hook test
+npm --prefix app test                                  # overlay (view tests need: cd app && npx playwright install chromium)
+node --test --test-name-pattern "subagent" app/test/store.test.js   # one overlay test
+scripts/deploy.sh                                      # copy app/ to Windows and restart the overlay; --stop only stops it
+python3 hooks/install.py install                       # copies hooks to ~/.local/share/winaitools and edits ~/.claude/settings.json
+```
+
+Hook changes take effect only after running the installer again. Overlay changes need `scripts/deploy.sh`.
+
+## Architecture
+
+Hooks (`hooks/`, Python stdlib only, run in WSL) and the overlay (`app/`, Electron, runs on Windows) share a folder of JSON files. The file formats are in `docs/superpowers/plans/2026-12-19-session-overlay.md`.
+
+- `overlay_hook.py` has four modes. `event` reports and exits. `question` (PreToolUse on AskUserQuestion) and `permission` block until the overlay answers. `stop` uses `asyncRewake`: it waits in the background and exits 2 with the user's reply on stderr, which wakes the idle session.
+- A hook that gets no valid answer prints nothing and exits 0, so the terminal takes over. Never turn that into an approval.
+- `app/main.js` polls `mailbox.js`, feeds `store.js` (session states, what to show) and `chime.js` (when to ring), and sends the view to `renderer/view.js`. `store`, `chime`, `question` and `mailbox` do not use Electron, so they are tested with plain Node.
+- The WSL and Windows clocks drift apart. Liveness compares file times with each other (`Mailbox.alive`) or watches for changes (`mailbox.js`), never with the local clock.
+- Observed Claude Code behaviour the design relies on is in `docs/spikes.md`.
 
 ## Goal
 
-Windows desktop tools for working with AI coding agents. The first planned tool is an always-on, compact overlay for Claude Code sessions:
+Windows desktop tools for working with AI coding agents. The first tool is an always-on, compact overlay for Claude Code sessions:
 - a one-line summary per running session, shown on hover;
 - alerts when a session is waiting for confirmation or approval;
 - approve / deny, simple option picking (AskUserQuestion), and a small text input.
