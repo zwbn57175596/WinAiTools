@@ -50,6 +50,10 @@ class Mailbox:
         finally:
             probe.unlink(missing_ok=True)
 
+    def _closed(self) -> bool:
+        """The overlay was quit on purpose: it removes app.json on the way out."""
+        return not (self.root / "app.json").exists()
+
     def post_event(self, event: dict) -> None:
         name = f"{time.time_ns():019d}-{secrets.token_hex(4)}.json"
         _write(self.events / name, {"v": 1, **event})
@@ -68,6 +72,7 @@ class Mailbox:
         answer_path = self.answers / path.name
         deadline = time.monotonic() + timeout
         next_refresh = time.monotonic() + self.refresh
+        silent_since = None  # right after the computer wakes up the overlay looks dead for a moment
         _write(path, body)
         try:
             while time.monotonic() < deadline:
@@ -75,7 +80,10 @@ class Mailbox:
                 if answer is not None:
                     return answer if answer.get("id") == request_id else None
                 if time.monotonic() >= next_refresh:
-                    if not still_wanted() or not self.alive() or not _touch(path):
+                    silent_since = None if self.alive() else silent_since or time.monotonic()
+                    if silent_since and (self._closed() or time.monotonic() - silent_since > 5 * self.refresh):
+                        return None
+                    if not still_wanted() or not _touch(path):
                         return None
                     next_refresh = time.monotonic() + self.refresh
                 time.sleep(poll)

@@ -160,3 +160,29 @@ def test_refresh_never_brings_back_a_cancelled_request(box, app, monkeypatch):
     start = time.monotonic()
     assert box.ask({**REQUEST, "type": "reply"}, 3, wanted, poll=0.01) is None
     assert time.monotonic() - start < 0.18  # the first refresh, not the second
+
+
+def test_waiting_survives_a_short_gap_after_the_computer_wakes_up(box, app):
+    def sleep_then_wake():
+        path = wait_for_request(box)
+        old = REAL_TIME() - 3600
+        os.utime(box.root / "app.json", (old, old))
+        time.sleep(0.25)
+        app.online()
+        time.sleep(0.2)
+        (box.root / "answers" / path.name).write_text(json.dumps({"id": path.stem, "action": "allow"}))
+
+    app.run(sleep_then_wake)
+    assert box.ask(REQUEST, 3, wanted, poll=0.01)["action"] == "allow"
+
+
+def test_waiting_ends_when_the_app_stays_silent(box, app):
+    def crash():
+        wait_for_request(box)
+        old = REAL_TIME() - 3600
+        os.utime(box.root / "app.json", (old, old))
+
+    app.run(crash)
+    start = time.monotonic()
+    assert box.ask(REQUEST, 5, wanted, poll=0.01) is None
+    assert 0.4 < time.monotonic() - start < 2
