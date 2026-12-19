@@ -6,12 +6,15 @@ const OPEN_AFTER = 300;
 const CLOSE_AFTER = 400;
 const CLICK_GUARD = 500; // a card that just appeared must not catch a click meant for something else
 const PILL_DOTS = 8;
+const SLIDE = { duration: 180, easing: "cubic-bezier(.2, .9, .3, 1)" };
 
 const root = document.documentElement;
 const $ = (id) => document.getElementById(id);
 const shell = $("shell");
+const panel = $("panel");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-let view = { pill: [], banner: null, rows: [] };
+let view = { pill: [], banner: null, rows: [], autoHide: false };
 let opened = false;
 let selected = null; // { session, cardId, level, text }
 let pointerInside = false;
@@ -20,6 +23,7 @@ let interactive = false;
 let openTimer = null;
 let closeTimer = null;
 let lastAlert = "";
+let sliding = []; // animations in and out of the screen edge
 const drafts = new Map(); // session → unsent text
 
 function el(tag, props = {}, ...children) {
@@ -53,7 +57,8 @@ function render() {
   }
   if (!view.rows.length) close();
 
-  root.dataset.mode = opened ? "open" : view.banner ? "banner" : view.rows.length ? "pill" : "hidden";
+  const idle = view.autoHide ? "tucked" : "pill";
+  setMode(opened ? "open" : view.banner ? "banner" : view.rows.length ? idle : "hidden");
   root.toggleAttribute("data-waiting", Boolean(view.banner));
   root.toggleAttribute("data-detail", Boolean(selected));
 
@@ -61,6 +66,24 @@ function render() {
   drawBanner();
   drawList();
   if (!selected) $("detail").replaceChildren();
+}
+
+function setMode(mode) {
+  const before = root.dataset.mode;
+  if (mode === before) return;
+  for (const animation of sliding) animation.cancel(); // a half-finished one would squash what comes next
+  sliding = [];
+  const { offsetWidth: width, offsetHeight: height } = panel;
+  root.dataset.mode = mode;
+  if (reducedMotion.matches) return;
+  if (mode === "tucked" && before !== "hidden") {
+    sliding = [
+      shell.animate([{ width: `${width}px` }, {}], SLIDE),
+      panel.animate([{ height: `${height}px` }, {}], SLIDE),
+    ];
+  } else if (mode === "open" && before === "tucked") {
+    sliding = [panel.animate([{ transform: "translateY(-100%)" }, {}], SLIDE)];
+  }
 }
 
 function drawPill() {
@@ -309,7 +332,7 @@ function chime() {
 }
 
 setInterval(() => {
-  if (root.dataset.mode === "pill" || root.dataset.mode === "hidden") return;
+  if (!["open", "banner"].includes(root.dataset.mode)) return;
   for (const node of document.querySelectorAll("time")) node.textContent = elapsed(Number(node.dataset.since));
 }, 1000);
 

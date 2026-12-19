@@ -236,6 +236,24 @@ test("a failed first check does not get in the way, and is tried on the next sta
   assert.equal(fs.existsSync(SETTINGS(w)), false);
 });
 
+test("auto-hide is off at first, reaches the window when switched on, and survives a restart", async (t) => {
+  const views = (w) => w.windows[0].sent.filter(([channel]) => channel === "view").map(([, view]) => view.autoHide);
+  const item = (w) => w.menu.find((entry) => entry.label === "自动隐藏");
+  const w = await launch(t, { prepare: remembered({ connected: "1.0.0" }) });
+  t.mock.timers.tick(250);
+  assert.deepEqual([item(w)?.checked, views(w)], [false, [false]]);
+  item(w).checked = true; // Electron flips it before calling click
+  await w.click("自动隐藏");
+  t.mock.timers.tick(250);
+  assert.deepEqual(views(w), [false, true]);
+  await w.click("断开 Claude Code");
+  const saved = JSON.parse(fs.readFileSync(SETTINGS(w)));
+  t.mock.timers.reset();
+  const again = await launch(t, { prepare: remembered(saved) });
+  t.mock.timers.tick(250);
+  assert.deepEqual([item(again).checked, views(again)], [true, [true]]);
+});
+
 test("broken settings do not stop the overlay", async (t) => {
   const w = await launch(t, { prepare: (root) => fs.writeFileSync(path.join(root, "../settings.json"), "{oops") });
   assert.equal(w.windows.length, 1);

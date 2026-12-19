@@ -30,7 +30,7 @@ let mailbox = null;
 let window = null;
 let tray = null;
 let muted = false;
-let settings = {}; // { asked, connected: the version whose hooks are installed }
+let settings = {}; // { asked, connected: the version whose hooks are installed, autoHide }
 let sent = "";
 let awake = 0; // like a clock, but stands still while the computer sleeps
 let lastPoll = Date.now();
@@ -121,7 +121,7 @@ function beat() {
 
 function update(now = Date.now()) {
   if (window.isDestroyed()) throw new Error("the window is gone");
-  const view = store.view(now);
+  const view = { ...store.view(now), autoHide: Boolean(settings.autoHide) };
   const { needs } = view;
   const ring = chime.tick({ needs, quiet: muted || (needs.length > 0 && inTerminal()) }, now);
   const json = JSON.stringify(view);
@@ -179,6 +179,8 @@ function createTray() {
 function drawMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "静音", type: "checkbox", checked: muted, click: (item) => { muted = item.checked; } },
+    { label: "自动隐藏", type: "checkbox", checked: Boolean(settings.autoHide),
+      click: (item) => remember({ autoHide: item.checked }) },
     { label: "开机自动启动", type: "checkbox", checked: app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,
       click: (item) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: item.checked }) },
     { type: "separator" },

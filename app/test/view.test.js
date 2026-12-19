@@ -310,3 +310,92 @@ test("the chime plays without errors", async () => {
   await page.evaluate(() => window.chime());
   await page.waitForTimeout(50);
 });
+
+// --- auto-hide
+
+const hiding = (...rows) => ({ ...view(...rows), autoHide: true });
+const busy = (extra) => row({ level: "busy", text: "Run tests", ...extra });
+const animations = () => page.evaluate(() => document.getAnimations().length);
+
+test("auto-hide leaves a thin line, however many sessions there are", async () => {
+  for (const count of [1, 20]) {
+    await push(hiding(...Array.from({ length: count }, (_, i) => busy({ session: `s${i}` }))));
+    assert.equal(await mode(), "tucked");
+    await until(animations, 0);
+    const box = await page.locator("#shell").boundingBox();
+    assert.ok(box.y === 0 && box.width <= 160 && box.height > 0 && box.height <= 4, JSON.stringify(box));
+    assert.ok((await page.locator("#pill i").first().boundingBox()).height >= 2);
+  }
+});
+
+test("auto-hide: resting on the line opens the list, leaving tucks it away again", async () => {
+  await push(hiding(busy()));
+  await page.mouse.move(220, 1);
+  await until(mode, "open");
+  assert.equal(await page.locator("#list").isVisible(), true);
+  await page.mouse.move(220, 590);
+  await until(mode, "tucked");
+  assert.deepEqual(await calls("setInteractive"), [[true], [false]]);
+  await until(animations, 0);
+  assert.ok((await page.locator("#shell").boundingBox()).height <= 4);
+});
+
+test("auto-hide: passing over the line does nothing", async () => {
+  await push(hiding(busy()));
+  await page.mouse.move(220, 1);
+  await page.waitForTimeout(150);
+  await page.mouse.move(220, 60);
+  await page.waitForTimeout(400);
+  assert.equal(await mode(), "tucked");
+  assert.deepEqual(await calls("setInteractive"), []);
+});
+
+test("auto-hide never hides an alert, not even one that arrives while tucking away", async () => {
+  await push(hiding(row()));
+  assert.equal(await mode(), "banner");
+  const height = await page.evaluate(([idle, alert]) => {
+    window.push(idle);
+    const tucked = document.documentElement.dataset.mode;
+    const moving = document.getAnimations().length;
+    window.push(alert);
+    return [tucked, moving > 0, document.getElementById("panel").offsetHeight >= 34];
+  }, [hiding(busy()), hiding(row({ text: "还有一个问题？" }))]);
+  assert.deepEqual(height, ["tucked", true, true]);
+  assert.equal(await mode(), "banner");
+  await push(hiding(busy()));
+  assert.equal(await mode(), "tucked");
+});
+
+test("auto-hide: the panel stays while the user types", async () => {
+  await push(hiding(row({ level: "done", card: reply() })));
+  await page.mouse.move(220, 1);
+  await until(mode, "open");
+  await page.getByRole("button", { name: /proj/ }).click();
+  await page.getByRole("textbox").click();
+  await page.mouse.move(220, 590);
+  await page.waitForTimeout(600);
+  assert.equal(await mode(), "open");
+});
+
+test("auto-hide: reduced motion means no sliding", async () => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => {
+    window.moved = 0;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) { window.moved++; return animate.apply(this, args); };
+  });
+  await push(hiding(busy()));
+  await page.mouse.move(220, 1);
+  await until(mode, "open");
+  await page.mouse.move(220, 590);
+  await until(mode, "tucked");
+  assert.deepEqual([await page.evaluate(() => window.moved), await animations()], [0, 0]);
+});
+
+test("auto-hide: no sessions means no line, and switching it off brings the pill back", async () => {
+  await push(hiding(busy()));
+  await push(view(busy()));
+  assert.equal(await mode(), "pill");
+  await push(hiding());
+  assert.equal(await page.locator("#shell").isVisible(), false);
+});

@@ -25,8 +25,10 @@ button, textarea { font: inherit; color: inherit; background: none; border: 0; b
 [data-mode="hidden"] #shell { display: none; }
 [data-mode="pill"] #shell { width: 150px; filter: drop-shadow(0 0 5px #17e9ff66); }
 [data-mode="pill"] #panel { height: 22px; border-color: var(--busy); clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 12px 100%); }
+[data-mode="tucked"] #shell { width: 150px; filter: none; }
+[data-mode="tucked"] #panel { height: 3px; justify-content: flex-end; border: 0; clip-path: none; }
 #pill, #banner, #list, #detail { display: none; }
-[data-mode="pill"] #pill { display: flex; }
+[data-mode="pill"] #pill, [data-mode="tucked"] #pill { display: flex; }
 [data-mode="banner"] #banner, [data-mode="open"][data-waiting] #banner { display: flex; }
 [data-mode="open"]:not([data-detail]) #list, [data-mode="open"][data-detail] #detail { display: block; }
 [data-mode="open"]:not([data-waiting]) #shell { filter: drop-shadow(0 0 8px #17e9ff66); }
@@ -38,6 +40,8 @@ i.done { background: var(--done); }
 i.stale { background: var(--stale); }
 
 #pill { height: 100%; align-items: center; justify-content: center; gap: 6px; color: var(--dim); font: 11px/1 var(--mono); }
+[data-mode="tucked"] #pill { flex: none; height: 3px; gap: 2px; font-size: 0; }
+[data-mode="tucked"] #pill i { flex: 1; height: 100%; }
 #banner { flex: none; height: 34px; align-items: center; gap: 10px; padding: 0 14px; white-space: nowrap; }
 #banner .who { flex: none; max-width: 40%; padding: 6px 8px; margin: 0 -8px; color: var(--need-text); font-weight: 600; text-shadow: 0 0 6px var(--need); }
 #banner .what { flex: 1; }
