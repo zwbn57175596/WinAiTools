@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from install import install, uninstall
+from install import install, status, uninstall
 
 RTK = {"matcher": "Bash", "hooks": [{"type": "command", "command": "rtk hook claude"}]}
 DA = {"hooks": [{"type": "command", "command": "/mnt/c/x/da-hook.exe", "timeout": 5}]}
@@ -87,6 +87,32 @@ def test_installed_command_keeps_the_exit_code(settings, home, overlay):
     (home / "hooks" / "overlay_hook.py").write_text("import sys; sys.exit(2 if sys.argv[1:] == ['stop'] else 9)")
     command = load(settings)["hooks"]["Stop"][-1]["hooks"][0]["command"]
     assert subprocess.run(["sh", "-c", command]).returncode == 2
+
+
+def test_status(settings, home, overlay):
+    assert status(settings, home, overlay) == "absent"
+    install(settings, home, overlay)
+    assert status(settings, home, overlay) == "connected"
+    uninstall(settings, home)
+    assert status(settings, home, overlay) == "absent"
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda s, h: s.write_text(s.read_text().replace("43230", "99")),
+    lambda s, h: (h / "hooks" / "overlay_hook.py").write_text("old"),
+    lambda s, h: (h / "hooks" / "overlay_ipc.py").unlink(),
+    lambda s, h: (h / "config.json").write_text('{"overlay_dir": "/elsewhere"}'),
+])
+def test_status_notices_an_older_version(settings, home, overlay, spoil):
+    install(settings, home, overlay)
+    spoil(settings, home)
+    assert status(settings, home, overlay) == "outdated"
+
+
+def test_status_changes_nothing(settings, home, overlay):
+    before = settings.read_bytes()
+    status(settings, home, overlay)
+    assert settings.read_bytes() == before and not home.exists()
 
 
 def test_install_backs_up_first(settings, home, overlay):

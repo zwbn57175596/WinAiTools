@@ -1,7 +1,8 @@
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, powerMonitor, screen } = require("electron");
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, powerMonitor, screen } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { Chime } = require("./src/chime");
+const { Connection } = require("./src/connection");
 const { Mailbox } = require("./src/mailbox");
 const { Store } = require("./src/store");
 const win32 = require("./src/win32");
@@ -13,18 +14,23 @@ const BEAT_EVERY = 5000;
 const LOG_AGAIN_AFTER = 10 * 60_000;
 const TERMINAL = "windowsterminal.exe";
 const ACTIONS = new Set(["allow", "deny", "answer", "reply", "release"]);
-const LOGIN_ITEM = { path: process.execPath, args: [`"${app.getAppPath()}"`] };
+const LOGIN_ITEM = { path: process.execPath, args: app.isPackaged ? [] : [`"${app.getAppPath()}"`] };
+const SETTINGS = path.join(HOME, "settings.json");
+const HOOKS = path.join(app.isPackaged ? process.resourcesPath ?? "" : app.getAppPath(), "hooks");
 
-const stopping = process.argv.includes("--stop");
+const uninstalling = process.argv.includes("--uninstall"); // run by the uninstaller
+const stopping = uninstalling || process.argv.includes("--stop");
 app.setPath("userData", path.join(HOME, "profile"));
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
 const store = new Store();
 const chime = new Chime();
+const connection = new Connection(HOOKS);
 let mailbox = null;
 let window = null;
 let tray = null;
 let muted = false;
+let settings = {}; // { asked, connected: the version whose hooks are installed }
 let sent = "";
 let awake = 0; // like a clock, but stands still while the computer sleeps
 let lastPoll = Date.now();
@@ -167,13 +173,95 @@ function createTray() {
   }
   tray = new Tray(nativeImage.createFromBitmap(pixels, { width: size, height: size }));
   tray.setToolTip("会话浮窗");
+  drawMenu();
+}
+
+function drawMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "静音", type: "checkbox", click: (item) => { muted = item.checked; } },
+    { label: "静音", type: "checkbox", checked: muted, click: (item) => { muted = item.checked; } },
     { label: "开机自动启动", type: "checkbox", checked: app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,
       click: (item) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: item.checked }) },
     { type: "separator" },
+    settings.connected ? { label: "断开 Claude Code", click: disconnect } : { label: "连接 Claude Code", click: connect },
     { label: "退出", click: () => app.quit() },
   ]));
+}
+
+// --- the hooks inside WSL
+
+function readSettings() {
+  try {
+    return JSON.parse(fs.readFileSync(SETTINGS, "utf8")) ?? {};
+  } catch {
+    return {}; // first start
+  }
+}
+
+function remember(changes) {
+  settings = { ...settings, ...changes };
+  fs.writeFileSync(SETTINGS, JSON.stringify(settings));
+  drawMenu();
+}
+
+async function connect() {
+  try {
+    await connection.connect();
+    remember({ asked: true, connected: app.getVersion() });
+    return true;
+  } catch (error) {
+    await tell("没有连接上 Claude Code", error.message);
+    return false;
+  }
+}
+
+async function disconnect() {
+  try {
+    await connection.disconnect();
+    remember({ asked: true, connected: "" });
+  } catch (error) {
+    await tell("没有断开", error.message);
+  }
+}
+
+function tell(message, detail) {
+  return dialog.showMessageBox({ type: "warning", title: "会话浮窗", message, detail: `${detail}\n\n可以在托盘图标的菜单里重试。`, buttons: ["好"] });
+}
+
+/** Asks on the first start and refreshes the hooks after an update. Any other start leaves WSL asleep. */
+async function setUpConnection() {
+  if (settings.connected) {
+    if (settings.connected !== app.getVersion()) await connect();
+    return;
+  }
+  if (settings.asked) return;
+  let status;
+  try {
+    status = await connection.status();
+  } catch (error) {
+    await tell("暂时连不上 Claude Code", error.message);
+    return;
+  }
+  if (status !== "absent") {
+    await connect();
+    return;
+  }
+  const { response } = await dialog.showMessageBox({
+    type: "question", title: "会话浮窗", message: "要连接 WSL 里的 Claude Code 吗？",
+    detail: "会在 ~/.claude/settings.json 里加上浮窗的钩子，改动前先备份，你原有的设置不变。随时可以在托盘图标的菜单里断开。",
+    buttons: ["连接", "以后再说"], defaultId: 0, cancelId: 1,
+  });
+  if (response === 0) await connect();
+  else remember({ asked: true });
+}
+
+async function uninstall() {
+  app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: false });
+  try {
+    await connection.disconnect();
+  } catch (error) {
+    log(error); // without the overlay the hooks do nothing, so this must not stop the uninstaller
+  }
+  app.quit();
 }
 
 function start() {
@@ -183,6 +271,7 @@ function start() {
     onDrop,
   });
   for (const [name, handler] of Object.entries(handlers)) ipcMain.handle(name, (_event, ...args) => handler(...args));
+  settings = readSettings();
   createWindow();
   createTray();
   for (const change of ["display-metrics-changed", "display-added", "display-removed"]) screen.on(change, place);
@@ -190,6 +279,7 @@ function start() {
   beat();
   setInterval(beat, BEAT_EVERY);
   setInterval(tick, POLL_EVERY);
+  setUpConnection().catch(log);
 }
 
 process.on("uncaughtException", log);
@@ -200,7 +290,9 @@ if (stopping && first) {
   // Nothing is running. Windows shutting down leaves app.json behind, which looks as if something were.
   fs.rmSync(path.join(HOME, "overlay", "app.json"), { force: true });
 }
-if (stopping || !first) {
+if (uninstalling) {
+  app.whenReady().then(uninstall);
+} else if (stopping || !first) {
   app.quit();
 } else {
   app.on("second-instance", (_event, _argv, _cwd, data) => { if (data?.stopping) app.quit(); });

@@ -1,6 +1,6 @@
 """Add or remove the overlay's hooks in Claude Code's user settings.
 
-Usage: python3 hooks/install.py <install|uninstall>
+Usage: python3 hooks/install.py <install|uninstall|status>
 Only touches entries whose command runs our own hook script.
 """
 
@@ -40,8 +40,36 @@ ENTRIES = [
 def install(settings: Path, home: Path, overlay_dir: Path) -> Path | None:
     """Returns the backup path, or None when there was nothing to back up or change."""
     before = _load(settings)
-    after = _without_ours(before)
-    hooks = after.setdefault("hooks", {})
+    (home / "hooks").mkdir(parents=True, exist_ok=True)
+    for name in FILES:
+        shutil.copyfile(SOURCE / name, home / "hooks" / name)
+    (home / "config.json").write_text(_config(overlay_dir), encoding="utf-8")
+    return _save(settings, before, _with_ours(before, home))
+
+
+def status(settings: Path, home: Path, overlay_dir: Path) -> str:
+    """"connected", "outdated" (an older version of ours is in place) or "absent"."""
+    data = _load(settings)
+    if _without_ours(data) == data:
+        return "absent"
+    try:
+        current = (
+            _with_ours(data, home) == data
+            and (home / "config.json").read_text(encoding="utf-8") == _config(overlay_dir)
+            and all((home / "hooks" / name).read_bytes() == (SOURCE / name).read_bytes() for name in FILES)
+        )
+    except OSError:
+        current = False
+    return "connected" if current else "outdated"
+
+
+def _config(overlay_dir: Path) -> str:
+    return json.dumps({"overlay_dir": str(overlay_dir)})
+
+
+def _with_ours(data: dict, home: Path) -> dict:
+    data = _without_ours(data)
+    hooks = data.setdefault("hooks", {})
     for event, matcher, mode, timeout, extra in ENTRIES:
         script = home / "hooks" / "overlay_hook.py"
         # A session may still hold this command after uninstalling. Python exits 2 for a missing
@@ -51,12 +79,7 @@ def install(settings: Path, home: Path, overlay_dir: Path) -> Path | None:
         if matcher:
             group = {"matcher": matcher, **group}
         hooks.setdefault(event, []).append(group)
-
-    (home / "hooks").mkdir(parents=True, exist_ok=True)
-    for name in FILES:
-        shutil.copyfile(SOURCE / name, home / "hooks" / name)
-    (home / "config.json").write_text(json.dumps({"overlay_dir": str(overlay_dir)}), encoding="utf-8")
-    return _save(settings, before, after)
+    return data
 
 
 def uninstall(settings: Path, home: Path) -> Path | None:
@@ -129,6 +152,9 @@ def windows_overlay_dir() -> Path:
 
 def main() -> None:
     action = sys.argv[1] if len(sys.argv) == 2 else ""
+    if action == "status":
+        print(status(SETTINGS, HOME, windows_overlay_dir()))
+        return
     if action == "install":
         backup = install(SETTINGS, HOME, windows_overlay_dir())
     elif action == "uninstall":

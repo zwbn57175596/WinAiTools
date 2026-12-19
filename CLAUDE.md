@@ -9,11 +9,14 @@ pytest hooks/tests -q                                  # WSL hooks and installer
 pytest hooks/tests/test_hook.py -k sigterm -q          # one hook test
 npm --prefix app test                                  # overlay (view tests need: cd app && npx playwright install chromium)
 node --test --test-name-pattern "subagent" app/test/store.test.js   # one overlay test
-scripts/deploy.sh                                      # copy app/ to Windows and restart the overlay; --stop only stops it
+scripts/deploy.sh                                      # development copy: sync to Windows and restart; --stop only stops it
+scripts/build-installer.sh                             # NSIS installer into dist/
 python3 hooks/install.py install                       # copies hooks to ~/.local/share/winaitools and edits ~/.claude/settings.json
 ```
 
-Hook changes take effect only after running the installer again. Overlay changes need `scripts/deploy.sh`.
+Hook changes take effect only after running the installer script again. The installed overlay does that itself when `version` in `app/package.json` differs from the one it last connected, so bump the version for every release.
+
+The installed overlay and the development copy share `%LOCALAPPDATA%\WinAiTools` and a single-instance lock: quit one before starting the other.
 
 ## Architecture
 
@@ -22,6 +25,8 @@ Hooks (`hooks/`, Python stdlib only, run in WSL) and the overlay (`app/`, Electr
 - `overlay_hook.py` has four modes. `event` reports and exits. `question` (PreToolUse on AskUserQuestion) and `permission` block until the overlay answers. `stop` uses `asyncRewake`: it waits in the background and exits 2 with the user's reply on stderr, which wakes the idle session.
 - A hook that gets no valid answer prints nothing and exits 0, so the terminal takes over. Never turn that into an approval.
 - `app/main.js` polls `mailbox.js`, feeds `store.js` (session states, what to show) and `chime.js` (when to ring), and sends the view to `renderer/view.js`. `store`, `chime`, `question` and `mailbox` do not use Electron, so they are tested with plain Node.
+- `app/src/connection.js` runs `hooks/install.py` inside the default WSL distribution. `main.js` does this only on the first start, after an update, or from the tray menu, so that logging in does not start WSL.
+- `app/build/installer.nsh` runs the overlay with `--uninstall` to remove the hooks, except when an update runs the old uninstaller. It waits until the program file can be deleted, because Electron's helper processes hold files for a moment.
 - The WSL and Windows clocks drift apart. Liveness compares file times with each other (`Mailbox.alive`) or watches for changes (`mailbox.js`), never with the local clock.
 - Observed Claude Code behaviour the design relies on is in `docs/spikes.md`.
 

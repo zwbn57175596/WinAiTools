@@ -1,0 +1,30 @@
+appId: com.winaitools.overlay
+productName: WinAiTools Overlay
+directories:
+  output: dist
+files:
+  - main.js
+  - preload.js
+  - src/**
+  - renderer/**
+  - package.json
+extraResources:
+  # Copied into app/ by scripts/build-installer.sh. Outside the archive, because WSL runs them from there.
+  - from: hooks
+    to: hooks
+    filter: ["*.py"]
+electronLanguages: [zh-CN, en-US]
+npmRebuild: false # koffi ships ready-made binaries
+win:
+  target:
+    - target: nsis
+      arch: x64
+  icon: build/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  shortcutName: 会话浮窗
+  uninstallDisplayName: 会话浮窗 ${version}
+  createDesktopShortcut: false
+  artifactName: WinAiTools-Overlay-Setup-${version}.${ext}
+  include: build/installer.nsh

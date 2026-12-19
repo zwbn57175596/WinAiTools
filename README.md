@@ -14,23 +14,25 @@ Claude Code 跑在 WSL 里，你在浏览器或游戏里。会话一开始等你
 
 浮窗弹出时不抢键盘，只有点了输入框才接受输入。Windows Terminal 在最前面时不出声，选项题也直接留在终端里答。超时、出错或浮窗没开，一律交回终端，绝不自动批准。
 
-### 安装和启动
+### 安装
 
-```bash
-scripts/deploy.sh                  # 复制到 %LOCALAPPDATA%\WinAiTools 并启动，更新代码后也用它
-python3 hooks/install.py install   # 把钩子加进 ~/.claude/settings.json（先备份）
-```
+双击 `WinAiTools-Overlay-Setup-<版本>.exe`。没有代码签名，Windows 弹出"已保护你的电脑"时，点"更多信息 → 仍要运行"。
 
-需要 Windows 上有 Node。静音、开机自动启动和退出在托盘图标的菜单里；静音在重启后会取消。
+首次启动会问要不要连接 WSL 里的 Claude Code，点"连接"后才会在 `~/.claude/settings.json` 里加钩子，改动前先备份。之后可以在托盘图标的菜单里连接、断开、静音、设置开机自动启动和退出。静音在重启浮窗后会取消。
+
+需要 WSL，并且默认的发行版里装有 Claude Code 和 Python 3。
 
 ### 卸载
 
+在 Windows 设置 › 应用里卸载"会话浮窗"。它会先断开 Claude Code 的钩子，再删除程序和自己的数据。
+
+### 打包
+
 ```bash
-python3 hooks/install.py uninstall  # 只删自己的钩子
-scripts/deploy.sh --stop
+scripts/build-installer.sh   # 结果在 dist/，需要 Windows 上有 Node
 ```
 
-先在托盘菜单里关掉开机自动启动，最后删除 `%LOCALAPPDATA%\WinAiTools`。
+升级时先改 `app/package.json` 里的版本号：浮窗靠它判断要不要更新 WSL 里的钩子。
 
 ### 已知限制
 

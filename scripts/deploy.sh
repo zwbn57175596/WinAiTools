@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copy the overlay to Windows and (re)start it.  --stop only stops it.
+# For development: copy the overlay to Windows and (re)start it.  --stop only stops it.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,9 +32,10 @@ stop_overlay
 
 mkdir -p "$target"
 old_lock=$([[ -f $target/package-lock.json ]] && sha256sum <"$target/package-lock.json" || true)
-rsync -rt --delete --exclude node_modules --exclude test "$repo/app/" "$target/"
+rsync -rt --delete --exclude node_modules --exclude test --exclude dist --exclude hooks "$repo/app/" "$target/"
+rsync -rt --delete --include '*.py' --exclude '*' "$repo/hooks/" "$target/hooks/"
 if [[ ! -f $electron || $old_lock != "$(sha256sum <"$target/package-lock.json")" ]]; then
-  (cd "$target" && cmd.exe /c "npm.cmd ci --omit=dev --no-fund --no-audit && node node_modules\\electron\\install.js" </dev/null)
+  (cd "$target" && cmd.exe /c "npm.cmd ci --no-fund --no-audit && node node_modules\\electron\\install.js" </dev/null)
 fi
 start_overlay
 for _ in $(seq 50); do

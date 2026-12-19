@@ -9,14 +9,25 @@ const path = require("node:path");
 
 const MAIN = path.join(__dirname, "../main.js");
 
-async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare } = {}) {
+async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "main-"));
   const root = path.join(home, "WinAiTools", "overlay");
   fs.mkdirSync(root, { recursive: true });
   prepare?.(root);
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
 
-  const world = { root, home, windows: [], quits: 0, exe };
+  const world = { root, home, windows: [], quits: 0, exe, wsl: [], dialogs: [], login: [], menu: null };
+  const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  class Connection {
+    async #run(action, result) {
+      world.wsl.push(action);
+      if (fail) throw new Error(fail);
+      return result;
+    }
+    status() { return this.#run("status", hooks); }
+    connect() { return this.#run("connect"); }
+    disconnect() { return this.#run("disconnect"); }
+  }
   class BrowserWindow extends EventEmitter {
     constructor(options) {
       super();
@@ -35,9 +46,11 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare } =
   }
   const app = Object.assign(new EventEmitter(), {
     setPath() {}, getAppPath: () => "C:\\app", commandLine: { appendSwitch() {} }, quit: () => { world.quits++; },
-    requestSingleInstanceLock: () => lock, whenReady: () => Promise.resolve(), getLoginItemSettings: () => ({}) });
+    requestSingleInstanceLock: () => lock, whenReady: () => Promise.resolve(), getLoginItemSettings: () => ({}), setLoginItemSettings: (item) => world.login.push(item.openAtLogin),
+    getVersion: () => version, isPackaged: true });
   const electron = { app, BrowserWindow, Menu: { buildFromTemplate: (items) => items },
-    Tray: class { setToolTip() {} setContextMenu() {} }, nativeImage: { createFromBitmap: () => ({}) },
+    Tray: class { setToolTip() {} setContextMenu(menu) { world.menu = menu; } },
+    dialog: { showMessageBox: async (options) => { world.dialogs.push(options); return { response: choose }; } }, nativeImage: { createFromBitmap: () => ({}) },
     powerMonitor: new EventEmitter(), ipcMain: { handle: (name, fn) => { (world.ipc ??= {})[name] = (...args) => fn({}, ...args); } },
     screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1536 } }) }) };
   const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: () => true };
@@ -45,13 +58,13 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare } =
   const load = Module._load;
   const saved = { argv: process.argv, env: process.env.LOCALAPPDATA };
   const listeners = process.listeners("uncaughtException"), rejections = process.listeners("unhandledRejection");
-  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : load(name, ...rest);
+  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
   process.argv = ["electron", "app", ...argv];
   process.env.LOCALAPPDATA = home;
   delete require.cache[MAIN];
   try {
     require(MAIN);
-    await Promise.resolve(); await Promise.resolve();
+    await settle();
   } finally {
     Module._load = load;
     process.argv = saved.argv;
@@ -61,6 +74,13 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare } =
   }
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   world.app = app;
+  world.settle = settle;
+  world.click = async (label) => {
+    const item = world.menu.find((entry) => entry.label === label);
+    assert.ok(item, `${label} in ${world.menu.map((entry) => entry.label)}`);
+    item.click(item);
+    await settle();
+  };
   world.beats = (seconds) => {
     const file = path.join(root, "app.json");
     let count = 0;
@@ -151,4 +171,81 @@ test("a question stays in the overlay while a game is in front", async (t) => {
   t.mock.timers.tick(500);
   assert.deepEqual(fs.readdirSync(path.join(w.root, "answers")), []);
   assert.equal(w.windows[0].sent.filter(([channel]) => channel === "chime").length, 1);
+});
+
+const SETTINGS = (w) => path.join(w.home, "WinAiTools", "settings.json");
+const remembered = (data) => (root) => fs.writeFileSync(path.join(root, "../settings.json"), JSON.stringify(data));
+
+test("the first start asks before touching the Claude Code settings", async (t) => {
+  const w = await launch(t, { hooks: "absent", choose: 0 });
+  assert.equal(w.dialogs.length, 1);
+  assert.deepEqual(w.wsl, ["status", "connect"]);
+  await w.click("断开 Claude Code");
+  assert.deepEqual(w.wsl, ["status", "connect", "disconnect"]);
+});
+
+test("saying later is respected, also after a restart, and the tray can still connect", async (t) => {
+  const w = await launch(t, { hooks: "absent", choose: 1 });
+  assert.deepEqual(w.wsl, ["status"]);
+  const saved = JSON.parse(fs.readFileSync(SETTINGS(w)));
+  t.mock.timers.reset();
+  const again = await launch(t, { hooks: "absent", prepare: remembered(saved) });
+  assert.deepEqual([again.wsl, again.dialogs.length], [[], 0]);
+  await again.click("连接 Claude Code");
+  assert.deepEqual(again.wsl, ["connect"]);
+});
+
+test("hooks that are already there are adopted without asking", async (t) => {
+  const w = await launch(t, { hooks: "outdated" });
+  assert.deepEqual([w.wsl, w.dialogs.length], [["status", "connect"], 0]);
+});
+
+test("an ordinary start leaves WSL alone", async (t) => {
+  const w = await launch(t, { prepare: remembered({ connected: "1.0.0" }) });
+  assert.deepEqual([w.wsl, w.dialogs.length], [[], 0]);
+});
+
+test("a new version refreshes the hooks without asking", async (t) => {
+  const w = await launch(t, { version: "1.1.0", prepare: remembered({ connected: "1.0.0" }) });
+  assert.deepEqual([w.wsl, w.dialogs.length], [["connect"], 0]);
+  assert.equal(JSON.parse(fs.readFileSync(SETTINGS(w))).connected, "1.1.0");
+});
+
+test("disconnecting stays disconnected after a restart", async (t) => {
+  const w = await launch(t, { prepare: remembered({ connected: "1.0.0" }) });
+  await w.click("断开 Claude Code");
+  const saved = JSON.parse(fs.readFileSync(SETTINGS(w)));
+  t.mock.timers.reset();
+  const again = await launch(t, { prepare: remembered(saved) });
+  assert.deepEqual([again.wsl, again.dialogs.length], [[], 0]);
+});
+
+test("a failed connection says why and can be tried again", async (t) => {
+  const w = await launch(t, { prepare: remembered({ asked: true }), fail: "没有找到 WSL" });
+  await w.click("连接 Claude Code");
+  assert.match(w.dialogs[0].detail, /没有找到 WSL/);
+  await w.click("连接 Claude Code");
+  assert.deepEqual(w.wsl, ["connect", "connect"]);
+});
+
+test("a failed first check does not get in the way, and is tried on the next start", async (t) => {
+  const w = await launch(t, { fail: "没有找到 WSL" });
+  assert.equal(w.dialogs.length, 1);
+  t.mock.timers.tick(250);
+  assert.ok(fs.existsSync(path.join(w.root, "app.json")));
+  assert.equal(fs.existsSync(SETTINGS(w)), false);
+});
+
+test("broken settings do not stop the overlay", async (t) => {
+  const w = await launch(t, { prepare: (root) => fs.writeFileSync(path.join(root, "../settings.json"), "{oops") });
+  assert.equal(w.windows.length, 1);
+});
+
+test("--uninstall disconnects, drops the login item and quits, even if WSL fails", async (t) => {
+  for (const fail of [undefined, "没有找到 WSL"]) {
+    const w = await launch(t, { argv: ["--uninstall"], fail });
+    await w.settle();
+    assert.deepEqual([w.wsl, w.login, w.quits, w.windows.length, w.dialogs.length], [["disconnect"], [false], 1, 0, 0]);
+    t.mock.timers.reset();
+  }
 });
