@@ -16,7 +16,8 @@ from overlay_ipc import Mailbox, overlay_root
 
 DECISION_SECONDS = 7200
 REPLY_SECONDS = 43200
-TEXT_LIMIT = 4000
+TEXT_LIMIT = 100_000  # whole messages: cutting one inside a code block would hide the question after it
+REPLY_POLL = 0.5
 NOTHING = (0, "", "")
 SHELLS = {"sh", "bash", "dash", "zsh"}
 
@@ -48,6 +49,9 @@ def _event(payload: dict, box: Mailbox) -> Result:
     kind = EVENT_KINDS.get(payload.get("hook_event_name"))
     if kind is None:
         return NOTHING
+    if kind == "tool" and payload.get("tool_name") == "AskUserQuestion":
+        return NOTHING  # the question hook reports it; "working" would wipe its alert
+    session = payload["session_id"]
     extra = {}
     if kind == "attention":
         reason = payload.get("notification_type")
@@ -57,11 +61,15 @@ def _event(payload: dict, box: Mailbox) -> Result:
     elif kind == "tool":
         extra = {"text": describe(payload.get("tool_name", ""), payload.get("tool_input"))}
     elif kind == "settled":
-        extra = {"digest": _digest(payload)}
+        digest = _digest(payload)
+        extra = {"digest": digest}
+        box.cancel_decisions(session, lambda request: request.get("digest") == digest)
     elif kind == "failure":
         extra = {"text": _text(payload.get("last_assistant_message"))}
     if kind in ENDS_WAIT:
-        box.cancel_replies(payload["session_id"])
+        box.cancel_replies(session)
+    if kind == "end":
+        box.cancel_decisions(session, lambda request: True)
     _post(box, payload, kind, **extra)
     return NOTHING
 
@@ -116,9 +124,10 @@ def _permission(payload: dict, box: Mailbox) -> Result:
 
 def _stop(payload: dict, box: Mailbox) -> Result:
     box.cancel_replies(payload["session_id"])
+    box.cancel_decisions(payload["session_id"], lambda request: not request.get("agent"))
     _post(box, payload, "stop", text=_text(payload.get("last_assistant_message")),
           background=bool(payload.get("background_tasks")))
-    answer = _ask(box, payload, "reply", REPLY_SECONDS)
+    answer = _ask(box, payload, "reply", REPLY_SECONDS, poll=REPLY_POLL)
     if not answer or answer.get("action") != "reply":
         return NOTHING
     text = _text(answer.get("text")).strip()
@@ -140,12 +149,17 @@ def describe(tool: str, tool_input: dict | None) -> str:
 def detail(tool: str, tool_input: dict | None) -> str:
     """Everything the user needs to see before approving. Never shortened."""
     tool_input = tool_input if isinstance(tool_input, dict) else {}
-    if tool == "Bash" and isinstance(tool_input.get("command"), str):
-        return tool_input["command"]
-    return "\n".join(
+    rest = dict(tool_input)
+    lines = []
+    if rest.pop("dangerouslyDisableSandbox", False):
+        lines.append("⚠ 不在沙盒里运行")
+    if tool == "Bash" and isinstance(rest.get("command"), str):
+        lines.append(rest.pop("command"))
+    lines += [
         f"{key}: {value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}"
-        for key, value in tool_input.items()
-    )
+        for key, value in rest.items()
+    ]
+    return "\n".join(lines)
 
 
 def _digest(payload: dict) -> str:
@@ -159,16 +173,15 @@ def _text(value) -> str:
 
 
 def _common(payload: dict) -> dict:
-    return {"session": payload["session_id"], "cwd": _text(payload.get("cwd"))}
+    return {"session": payload["session_id"], "cwd": _text(payload.get("cwd")), "agent": _text(payload.get("agent_id"))}
 
 
 def _post(box: Mailbox, payload: dict, kind: str, **extra) -> None:
-    box.post_event({"kind": kind, **_common(payload), "title": _text(payload.get("session_title")),
-                    "agent": _text(payload.get("agent_id")), **extra})
+    box.post_event({"kind": kind, **_common(payload), "title": _text(payload.get("session_title")), **extra})
 
 
-def _ask(box: Mailbox, payload: dict, kind: str, timeout: float, **extra) -> dict | None:
-    return box.ask({"type": kind, **_common(payload), **extra}, timeout, _session_watch())
+def _ask(box: Mailbox, payload: dict, kind: str, timeout: float, poll: float = 0.1, **extra) -> dict | None:
+    return box.ask({"type": kind, **_common(payload), **extra}, timeout, _session_watch(), poll)
 
 
 def _output(**specific) -> Result:

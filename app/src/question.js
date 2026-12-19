@@ -2,6 +2,7 @@
 // calls: a needless alert costs a glance, a missed one costs the user an hour.
 
 const FENCE = /^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?(?:^[ \t]*\1[ \t]*$|$(?![\s\S]))/gm;
+const URL = /https?:\/\/[^\s)\u3000-\u303f\u3400-\u9fff\uff00-\uffef]+/g; // Chinese text may follow without a space
 const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)、])\s+/;
 
 const PHRASES = [
@@ -18,16 +19,16 @@ const PHRASES = [
   /\bwhich one\b/i,
 ];
 
-/** The last paragraph, plus the one before it when the last is only a list of options. */
+/** The last paragraph. When the text ends in a list or a table, also the paragraph that introduces it. */
 function closing(text) {
-  const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-  const last = paragraphs.at(-1) ?? "";
-  const onlyList = last !== "" && last.split("\n").every((line) => LIST_ITEM.test(line) || /^\s{2,}/.test(line));
-  return onlyList && paragraphs.length > 1 ? `${paragraphs.at(-2)}\n${last}` : last;
+  const paragraphs = text.split(/\n[ \t]*\n/).map((p) => p.replace(/^\n+|\s+$/g, "")).filter(Boolean);
+  let start = paragraphs.length - 1;
+  while (start > 0 && paragraphs[start].split("\n").every((line) => LIST_ITEM.test(line) || /^(?:\s{2,}|\s*\|)/.test(line))) start--;
+  return paragraphs.slice(Math.max(start, 0)).join("\n").trim();
 }
 
 function isQuestion(text) {
-  const prose = text.replace(FENCE, "").replace(/`[^`\n]*`/g, "").replace(/https?:\/\/[^\s)）]+/g, "");
+  const prose = text.replace(FENCE, "").replace(/`[^`\n]*`/g, "").replace(URL, "");
   const end = closing(prose);
   return /[?？]/.test(end) || PHRASES.some((phrase) => phrase.test(end));
 }

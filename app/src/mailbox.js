@@ -10,6 +10,7 @@ class Mailbox {
   #handlers;
   #requests = new Map(); // id → { mtime, changedAt, answered }
   #broken = new Map(); // event file name → when it was first seen
+  #finished = new Set(); // "folder/name" of files that are dealt with but could not be deleted yet
 
   constructor(root, handlers) {
     this.#root = root;
@@ -32,12 +33,16 @@ class Mailbox {
     }
   }
 
-  /** False if nobody is waiting for this answer any more. */
+  /** False if nobody is waiting for this answer any more, or if it could not be written; then try again. */
   answer(id, action, extra = {}) {
     const request = this.#requests.get(id);
     if (!request || request.answered || !fs.existsSync(path.join(this.#root, "requests", `${id}.json`))) return false;
+    try {
+      this.#write(path.join("answers", `${id}.json`), { ...extra, v: 1, id, action });
+    } catch {
+      return false;
+    }
     request.answered = true;
-    this.#write(path.join("answers", `${id}.json`), { ...extra, v: 1, id, action });
     return true;
   }
 
@@ -63,6 +68,7 @@ class Mailbox {
 
   #pollRequests(now) {
     const present = new Set();
+    const arrived = [];
     for (const name of this.#list("requests")) {
       const id = name.slice(0, -".json".length);
       let mtime;
@@ -77,7 +83,7 @@ class Mailbox {
         if (request?.id !== id) continue;
         known = { mtime, changedAt: now, answered: false };
         this.#requests.set(id, known);
-        this.#handlers.onRequest(request);
+        arrived.push(request);
       } else if (known.mtime !== mtime) {
         known.mtime = mtime;
         known.changedAt = now;
@@ -90,14 +96,24 @@ class Mailbox {
       this.#requests.delete(id);
       this.#handlers.onDrop(id);
     }
+    // After the drops: a new wait replaces the old one.
+    for (const request of arrived) this.#handlers.onRequest(request);
   }
 
   #list(folder) {
+    let names;
     try {
-      return fs.readdirSync(path.join(this.#root, folder)).filter((name) => name.endsWith(".json")).sort();
+      names = fs.readdirSync(path.join(this.#root, folder)).filter((name) => name.endsWith(".json")).sort();
     } catch {
       return [];
     }
+    for (const key of this.#finished) {
+      const [where, name] = key.split("/");
+      if (where !== folder) continue;
+      if (names.includes(name)) this.#remove(folder, name);
+      else this.#finished.delete(key);
+    }
+    return names.filter((name) => !this.#finished.has(`${folder}/${name}`));
   }
 
   #read(folder, name) {
@@ -120,7 +136,8 @@ class Mailbox {
     try {
       fs.rmSync(path.join(this.#root, folder, name), { force: true });
     } catch {
-      // Windows refuses while the other side has it open; the next poll tries again.
+      // Windows refuses while something has it open. Every later poll tries again.
+      this.#finished.add(`${folder}/${name}`);
     }
   }
 }

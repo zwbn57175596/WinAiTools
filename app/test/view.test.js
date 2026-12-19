@@ -255,6 +255,28 @@ test("typing survives updates and leaving with the mouse", async () => {
   assert.equal(await page.getByRole("textbox").inputValue(), "写到一半了");
 });
 
+test("the panel closes after a reply when the mouse is already elsewhere", async () => {
+  await openCard(reply());
+  await page.getByRole("textbox").click();
+  await page.keyboard.type("好");
+  await page.mouse.move(220, 590);
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Enter");
+  await push(view(row({ level: "busy", text: "x" })));
+  await until(mode, "pill");
+});
+
+test("an open alert without a card follows the session", async () => {
+  await openCard(null, { text: "旧的问题" });
+  await push(view(row({ text: "新的问题" })));
+  assert.equal(await page.getByText("旧的问题").count(), 0);
+});
+
+test("permission: characters that could disguise a command are made visible", async () => {
+  await openCard(permission("rm \u202Egpj.x\u200B"));
+  assert.equal(await page.locator("#detail pre").textContent(), "rm ⟨U+202E⟩gpj.x⟨U+200B⟩");
+});
+
 test("when the card is gone the list comes back and the keyboard is released", async () => {
   await openCard(reply());
   await page.getByRole("textbox").click();

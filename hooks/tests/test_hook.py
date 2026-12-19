@@ -110,12 +110,12 @@ def test_stop_reports_then_wakes_with_reply(box, app):
     assert app.seen[0]["type"] == "reply"
 
 
-def test_stop_keeps_last_4000_chars_and_background(box, app):
+def test_stop_sends_long_messages_whole_and_reports_background(box, app):
     app.answer_next(action="reply", text=" ")
-    long = "头" + "x" * 4000
+    long = "选哪个？" + "x" * 50_000
     assert run("stop", {**STOP, "last_assistant_message": long, "background_tasks": [{"id": 1}]}, box) == NOTHING
     [event] = events(box.root)
-    assert event["text"] == "x" * 4000 and event["background"] is True
+    assert event["text"] == long and event["background"] is True
 
 
 def test_new_stop_replaces_the_waiting_reply(box, app):
@@ -135,6 +135,40 @@ def test_new_stop_replaces_the_waiting_reply(box, app):
     app.run(drop_the_new_one)
     assert run("stop", STOP, box) == NOTHING
     assert gone_when_new_arrived == [True]
+
+
+def waiting(box, name, **fields):
+    path = box.root / "requests" / f"{name}.json"
+    path.write_text(json.dumps({"id": name, "type": name.split("-")[0], "session": "s1", **fields}))
+    return path
+
+
+def test_settling_in_the_terminal_ends_the_waiting_hook(box, app):
+    digest = overlay_hook._digest(PERM)
+    same = waiting(box, "permission-s1-1", digest=digest)
+    other = waiting(box, "permission-s1-2", digest="other")
+    elsewhere = waiting(box, "permission-s2-1", digest=digest, session="s2")
+    run("event", {**PERM, "hook_event_name": "PostToolUse"}, box)
+    assert [p.exists() for p in (same, other, elsewhere)] == [False, True, True]
+
+
+def test_stop_ends_decisions_of_the_main_session_only(box, app):
+    main = waiting(box, "permission-s1-1", agent="")
+    helper = waiting(box, "permission-s1-2", agent="a1")
+    app.answer_next("reply", action="reply", text="x")
+    run("stop", STOP, box)
+    assert [main.exists(), helper.exists()] == [False, True]
+
+
+def test_requests_name_the_subagent(box, app):
+    app.answer_next(action="deny")
+    run("permission", {**PERM, "agent_id": "a1"}, box)
+    assert app.seen[0]["agent"] == "a1"
+
+
+def test_the_question_call_itself_is_not_reported_as_work(box, app):
+    run("event", ASK, box)
+    assert events(box.root) == []
 
 
 # --- event
@@ -205,6 +239,8 @@ def test_describe(tool, tool_input, want):
 
 def test_detail_shows_everything():
     assert detail("Bash", {"command": "z" * 9000}) == "z" * 9000
+    risky = detail("Bash", {"command": "make deploy", "dangerouslyDisableSandbox": True, "run_in_background": True})
+    assert risky.startswith("⚠ 不在沙盒里运行\n") and "make deploy" in risky and "run_in_background: true" in risky
     edit = detail("Edit", {"file_path": "/a/b.py", "old_string": "旧", "new_string": "新"})
     assert "/a/b.py" in edit and "旧" in edit and "新" in edit
     assert "正文" in detail("Write", {"file_path": "/a", "content": "正文"})

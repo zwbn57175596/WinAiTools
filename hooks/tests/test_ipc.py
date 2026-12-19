@@ -142,6 +142,19 @@ def test_ask_cleans_up_when_interrupted(box, app):
     assert names(box.root / "requests") == []
 
 
+def test_a_locked_probe_file_does_not_end_the_wait(box, app, monkeypatch):
+    from pathlib import Path
+    real = Path.unlink
+
+    def locked(self, *args, **kwargs):
+        if self.name.startswith("probe-"):
+            raise PermissionError("antivirus")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    assert box.alive() is True
+
+
 def test_cancel_replies_only_touches_that_session(box):
     for name in ("reply-s1-11111111", "reply-s2-22222222", "permission-s1-33333333"):
         (box.root / "requests" / f"{name}.json").write_text("{}")

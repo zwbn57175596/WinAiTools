@@ -1,5 +1,6 @@
 import copy
 import json
+import subprocess
 
 import pytest
 
@@ -69,6 +70,23 @@ def test_install_copies_hooks_and_config(settings, home, overlay):
     install(settings, home, overlay)
     assert (home / "hooks" / "overlay_hook.py").exists() and (home / "hooks" / "overlay_ipc.py").exists()
     assert load(home / "config.json") == {"overlay_dir": str(overlay)}
+
+
+def test_hooks_left_in_a_running_session_do_not_block_it(settings, home, overlay):
+    """Exit code 2 would block the tool call, and that is what python returns for a missing script."""
+    install(settings, home, overlay)
+    commands = [h["command"] for groups in load(settings)["hooks"].values() for g in groups for h in g["hooks"] if OURS in h["command"]]
+    uninstall(settings, home)
+    for command in commands:
+        done = subprocess.run(["sh", "-c", command], input="{}", capture_output=True, text=True)
+        assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
+def test_installed_command_keeps_the_exit_code(settings, home, overlay):
+    install(settings, home, overlay)
+    (home / "hooks" / "overlay_hook.py").write_text("import sys; sys.exit(2 if sys.argv[1:] == ['stop'] else 9)")
+    command = load(settings)["hooks"]["Stop"][-1]["hooks"][0]["command"]
+    assert subprocess.run(["sh", "-c", command]).returncode == 2
 
 
 def test_install_backs_up_first(settings, home, overlay):

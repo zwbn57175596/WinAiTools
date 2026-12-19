@@ -10,6 +10,7 @@ const HOME = path.join(process.env.LOCALAPPDATA, "WinAiTools");
 const SIZE = { width: 440, height: 600 };
 const POLL_EVERY = 250;
 const BEAT_EVERY = 5000;
+const LOG_AGAIN_AFTER = 10 * 60_000;
 const TERMINAL = "windowsterminal.exe";
 const ACTIONS = new Set(["allow", "deny", "answer", "reply", "release"]);
 const LOGIN_ITEM = { path: process.execPath, args: [`"${app.getAppPath()}"`] };
@@ -27,17 +28,27 @@ let muted = false;
 let sent = "";
 let awake = 0; // like a clock, but stands still while the computer sleeps
 let lastPoll = Date.now();
+let healthy = true; // whether the last tick got all the way to the window
+const toRelease = new Set(); // questions that belong in the terminal
+const logged = new Map(); // error → when it was last written
 
 /** Where something went wrong, never what the sessions were saying. */
 function log(error) {
   const where = String(error?.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line)).slice(0, 6).join("\n");
-  fs.appendFileSync(path.join(HOME, "overlay.log"), `${new Date().toISOString()} ${error?.name} ${error?.code ?? ""}\n${where}\n`);
+  const entry = `${error?.name} ${error?.code ?? ""}\n${where}\n`;
+  if (Date.now() - (logged.get(entry) ?? -Infinity) < LOG_AGAIN_AFTER) return;
+  logged.set(entry, Date.now());
+  try {
+    fs.appendFileSync(path.join(HOME, "overlay.log"), `${new Date().toISOString()} ${entry}`);
+  } catch {
+    // Nowhere left to report it.
+  }
 }
 
 function createWindow() {
   window = new BrowserWindow({
     ...SIZE, show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false,
-    skipTaskbar: true, hasShadow: false, fullscreenable: false, maximizable: false, minimizable: false, title: "会话浮窗",
+    skipTaskbar: true, hasShadow: false, fullscreenable: false, maximizable: false, minimizable: false, closable: false, title: "会话浮窗",
     webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: false },
   });
   window.setAlwaysOnTop(true, "screen-saver");
@@ -45,7 +56,12 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.on("did-finish-load", () => { sent = ""; });
-  window.webContents.on("render-process-gone", () => window.reload());
+  window.webContents.on("render-process-gone", () => {
+    window.setIgnoreMouseEvents(true, { forward: true }); // the new page starts out closed
+    window.setFocusable(false);
+    window.reload();
+  });
+  window.on("closed", createWindow);
   window.loadFile(path.join(__dirname, "renderer", "index.html"));
   place();
 }
@@ -63,28 +79,48 @@ function onRequest(request) {
   const now = Date.now();
   store.request(request, now);
   // While our hook waits the terminal does not show the question, so give it back to a user who is right there.
-  if (request.type === "question" && inTerminal() && mailbox.answer(request.id, "release")) {
-    store.answered(request.id, "release", now);
-  }
+  if (request.type === "question" && inTerminal()) toRelease.add(request.id);
+}
+
+function onDrop(id) {
+  toRelease.delete(id);
+  store.dropRequest(id, Date.now());
 }
 
 function tick() {
   const now = Date.now();
   awake += Math.min(Math.max(now - lastPoll, 0), 1000);
   lastPoll = now;
-  mailbox.poll(awake);
-  update(now);
+  try {
+    mailbox.poll(awake);
+    for (const id of toRelease) {
+      if (!mailbox.answer(id, "release")) continue; // tried again on the next tick
+      toRelease.delete(id);
+      store.answered(id, "release", now);
+    }
+    update(now);
+    healthy = true;
+  } catch (error) {
+    healthy = false;
+    log(error);
+  }
+}
+
+/** Hooks wait for as long as this keeps coming, so it must stop when nothing can be shown. */
+function beat() {
+  if (healthy) mailbox.beat();
 }
 
 function update(now = Date.now()) {
+  if (window.isDestroyed()) throw new Error("the window is gone");
   const view = store.view(now);
   const { needs } = view;
   const ring = chime.tick({ needs, quiet: muted || (needs.length > 0 && inTerminal()) }, now);
   const json = JSON.stringify(view);
   if (json !== sent && !window.webContents.isLoading()) {
     const alerted = JSON.parse(sent || '{"needs":[]}').needs.map((need) => need.key);
-    sent = json;
     window.webContents.send("view", view);
+    sent = json;
     if (!view.rows.length) window.hide();
     else if (!window.isVisible()) window.showInactive();
     if (needs.some((need) => !alerted.includes(need.key))) window.moveTop();
@@ -142,22 +178,27 @@ function start() {
   mailbox = new Mailbox(path.join(HOME, "overlay"), {
     onEvent: (event) => store.event(event, Date.now()),
     onRequest,
-    onDrop: (id) => store.dropRequest(id, Date.now()),
+    onDrop,
   });
   for (const [name, handler] of Object.entries(handlers)) ipcMain.handle(name, (_event, ...args) => handler(...args));
   createWindow();
   createTray();
   for (const change of ["display-metrics-changed", "display-added", "display-removed"]) screen.on(change, place);
-  powerMonitor.on("resume", () => mailbox.beat());
-  mailbox.beat();
-  setInterval(() => mailbox.beat(), BEAT_EVERY);
+  powerMonitor.on("resume", beat);
+  beat();
+  setInterval(beat, BEAT_EVERY);
   setInterval(tick, POLL_EVERY);
 }
 
 process.on("uncaughtException", log);
 process.on("unhandledRejection", log);
 
-if (!app.requestSingleInstanceLock({ stopping }) || stopping) {
+const first = app.requestSingleInstanceLock({ stopping });
+if (stopping && first) {
+  // Nothing is running. Windows shutting down leaves app.json behind, which looks as if something were.
+  fs.rmSync(path.join(HOME, "overlay", "app.json"), { force: true });
+}
+if (stopping || !first) {
   app.quit();
 } else {
   app.on("second-instance", (_event, _argv, _cwd, data) => { if (data?.stopping) app.quit(); });

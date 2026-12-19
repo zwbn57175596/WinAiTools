@@ -24,12 +24,12 @@ class FakeApp:
     def online(self):
         (self.root / "app.json").write_text('{"v":1}')
 
-    def answer_next(self, **answer):
-        """Answer the first request that shows up. `id` is filled in unless given."""
+    def answer_next(self, kind="", **answer):
+        """Answer the first request (of that kind) that shows up. `id` is filled in unless given."""
 
         def work():
             while not self._stop.is_set():
-                for path in (self.root / "requests").glob("*.json"):
+                for path in (self.root / "requests").glob(f"{kind}*.json"):
                     request = json.loads(path.read_text())
                     self.seen.append(request)
                     body = {"v": 1, "id": request["id"], **answer}

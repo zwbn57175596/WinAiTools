@@ -13,7 +13,8 @@ const str = (value) => (typeof value === "string" ? value : "");
  * Everything known about the running sessions, and what the overlay should show.
  *
  * A session is waiting ("need") while it has an alert or an undismissed permission or
- * question card. Otherwise its own activity ("busy" or "done") decides.
+ * question card. Otherwise its own activity ("busy" or "done") decides. A card can be
+ * "released": the overlay can no longer answer it, but the terminal is still waiting.
  */
 class Store {
   #sessions = new Map();
@@ -23,13 +24,21 @@ class Store {
     const handler = {
       start: () => {},
       end: (s) => this.#sessions.delete(s.id),
-      prompt: (s) => { this.#clear(s); this.#activity(s, "busy", "开始处理", now); },
+      prompt: (s) => {
+        // Also sent when a subagent reports back, so other subagents' requests must survive it.
+        s.cards = s.cards.filter((card) => card.type !== "reply");
+        this.#working(s, { text: "开始处理" }, now);
+      },
       tool: (s) => this.#working(s, event, now),
       settled: (s) => {
         s.cards = s.cards.filter((card) => card.type !== "permission" || card.digest !== event.digest);
         this.#working(s, event, now);
       },
-      interrupted: (s) => { this.#clear(s); this.#activity(s, "done", "已中断", now); },
+      interrupted: (s) => {
+        s.alert = null;
+        s.cards = [];
+        this.#activity(s, "done", "已中断", now);
+      },
       failure: (s) => this.#alert(s, `接口报错：${str(event.text)}`, now),
       attention: (s) => {
         const hasCard = s.cards.some((card) => card.type !== "reply");
@@ -46,9 +55,10 @@ class Store {
     const s = this.#session(request, now);
     if (s.cards.some((card) => card.id === request.id)) return;
     if (s.alert?.reason === "permission_prompt") s.alert = null;
-    if (request.type !== "reply") s.level = "busy"; // it is in the middle of a tool call
+    if (request.type !== "reply" && !request.agent) s.level = "busy"; // it is in the middle of a tool call
     s.cards.push({
-      id: request.id, type: request.type, since: now, dismissed: false, digest: request.digest,
+      id: request.id, type: request.type, since: now, dismissed: false, released: false,
+      digest: request.digest, agent: str(request.agent),
       tool: str(request.tool), detail: str(request.detail),
       questions: Array.isArray(request.questions) ? request.questions : [],
     });
@@ -58,19 +68,24 @@ class Store {
   dropRequest(id, now) {
     const { s, card } = this.#find(id);
     if (!card) return;
+    if (card.type !== "reply") {
+      card.released = true;
+      return;
+    }
     s.cards = s.cards.filter((other) => other !== card);
-    if (card.type === "reply") s.orphanSince = now;
+    if (!s.cards.some((other) => other.type === "reply")) s.orphanSince = now;
   }
 
   /** The user acted on a card. */
   answered(id, action, now) {
     const { s, card } = this.#find(id);
     if (!card) return;
-    s.cards = s.cards.filter((other) => other !== card);
     if (action === "release") {
-      s.alert = { key: card.id, text: cardText(card), since: card.since, reason: "released" };
+      card.released = true;
       return;
     }
+    s.cards = s.cards.filter((other) => other !== card);
+    if (card.agent) return; // the main session is no further than before
     if (card.type === "reply") s.alert = null;
     this.#activity(s, "busy", card.type === "reply" ? "收到你的回复" : s.text, now);
   }
@@ -134,7 +149,9 @@ class Store {
   }
 
   #working(s, event, now) {
-    if (event.agent) return; // a subagent's work says nothing about what the main session waits for
+    const agent = str(event.agent);
+    s.cards = s.cards.filter((card) => !card.released || card.agent !== agent); // whoever asked has moved on
+    if (agent) return; // a subagent's work says nothing about what the main session waits for
     s.alert = null;
     this.#activity(s, "busy", str(event.text) || s.text, now);
   }
@@ -143,6 +160,7 @@ class Store {
     const text = str(event.text);
     s.closing = lastParagraph(text);
     s.alert = null;
+    s.cards = s.cards.filter((card) => card.type === "reply" || card.agent);
     if (isQuestion(text)) this.#alert(s, s.closing, now);
     else if (event.background) this.#activity(s, "busy", "后台任务还在跑", now);
     else {
@@ -154,11 +172,6 @@ class Store {
   #alert(s, text, now, reason = "") {
     s.alert = { key: `alert-${++this.#alertCount}`, text, since: now, reason };
     s.level = "done";
-  }
-
-  #clear(s) {
-    s.alert = null;
-    s.cards = [];
   }
 
   #need(s) {
@@ -179,9 +192,10 @@ class Store {
   }
 
   #card(s) {
-    const decisions = s.cards.filter((card) => card.type !== "reply");
+    const usable = s.cards.filter((other) => !other.released);
+    const decisions = usable.filter((other) => other.type !== "reply");
     const card = decisions.find((other) => !other.dismissed) ?? decisions[0]
-      ?? (s.level === "busy" ? undefined : s.cards[0]);
+      ?? (s.level === "busy" ? undefined : usable[0]);
     if (!card) return null;
     const { type, id, tool, detail, questions } = card;
     return { type, id, tool, detail, questions, text: type === "reply" ? s.alert?.text ?? s.closing : "" };

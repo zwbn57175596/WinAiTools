@@ -1,0 +1,140 @@
+// Runs the real main.js against a stand-in for Electron.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const fs = require("node:fs");
+const Module = require("node:module");
+const os = require("node:os");
+const path = require("node:path");
+
+const MAIN = path.join(__dirname, "../main.js");
+
+async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "main-"));
+  const root = path.join(home, "WinAiTools", "overlay");
+  fs.mkdirSync(root, { recursive: true });
+  prepare?.(root);
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+
+  const world = { root, home, windows: [], quits: 0, exe };
+  class BrowserWindow extends EventEmitter {
+    constructor(options) {
+      super();
+      Object.assign(this, { options, sent: [], calls: [], gone: false });
+      this.webContents = Object.assign(new EventEmitter(), {
+        setWindowOpenHandler() {}, isLoading: () => false,
+        send: (...message) => {
+          if (this.gone) throw new TypeError("Object has been destroyed");
+          this.sent.push(message);
+        } });
+      world.windows.push(this);
+      return new Proxy(this, { get: (target, key) => key in target ? target[key] : (...args) => target.calls.push([key, ...args]) });
+    }
+    isDestroyed() { return this.gone; }
+    isVisible() { return true; }
+  }
+  const app = Object.assign(new EventEmitter(), {
+    setPath() {}, getAppPath: () => "C:\\app", commandLine: { appendSwitch() {} }, quit: () => { world.quits++; },
+    requestSingleInstanceLock: () => lock, whenReady: () => Promise.resolve(), getLoginItemSettings: () => ({}) });
+  const electron = { app, BrowserWindow, Menu: { buildFromTemplate: (items) => items },
+    Tray: class { setToolTip() {} setContextMenu() {} }, nativeImage: { createFromBitmap: () => ({}) },
+    powerMonitor: new EventEmitter(), ipcMain: { handle: (name, fn) => { (world.ipc ??= {})[name] = (...args) => fn({}, ...args); } },
+    screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1536 } }) }) };
+  const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: () => true };
+
+  const load = Module._load;
+  const saved = { argv: process.argv, env: process.env.LOCALAPPDATA };
+  const listeners = process.listeners("uncaughtException"), rejections = process.listeners("unhandledRejection");
+  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : load(name, ...rest);
+  process.argv = ["electron", "app", ...argv];
+  process.env.LOCALAPPDATA = home;
+  delete require.cache[MAIN];
+  try {
+    require(MAIN);
+    await Promise.resolve(); await Promise.resolve();
+  } finally {
+    Module._load = load;
+    process.argv = saved.argv;
+    if (saved.env === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = saved.env;
+    for (const l of process.listeners("uncaughtException")) if (!listeners.includes(l)) process.off("uncaughtException", l);
+    for (const l of process.listeners("unhandledRejection")) if (!rejections.includes(l)) process.off("unhandledRejection", l);
+  }
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  world.app = app;
+  world.beats = (seconds) => {
+    const file = path.join(root, "app.json");
+    let count = 0;
+    for (let i = 0; i < seconds * 4; i++) {
+      fs.rmSync(file, { force: true });
+      t.mock.timers.tick(250);
+      if (fs.existsSync(file)) count++;
+    }
+    return count;
+  };
+  world.put = (name, data) => fs.writeFileSync(path.join(root, name), JSON.stringify(data));
+  return world;
+}
+const question = { v: 1, id: "question-s1-0000aaaa", type: "question", session: "s1", cwd: "/w/p", questions: [{ question: "?", options: [{ label: "A" }] }] };
+
+test("beats while it works", async (t) => {
+  const w = await launch(t);
+  assert.ok(w.beats(20) >= 3);
+});
+
+test("a window that disappears is replaced, so alerts keep showing", async (t) => {
+  const w = await launch(t);
+  assert.equal(w.windows[0].options.closable, false);
+  w.windows[0].gone = true;
+  w.windows[0].emit("closed");
+  w.put("events/1.json", { kind: "attention", session: "s1", cwd: "/w/p", text: "看" });
+  t.mock.timers.tick(250);
+  assert.equal(w.windows.length, 2);
+  assert.equal(w.windows[1].sent.find(([channel]) => channel === "view")[1].banner.text, "看");
+});
+
+test("stops claiming to be alive when it can no longer show anything", async (t) => {
+  const w = await launch(t);
+  w.windows[0].gone = true; // without a "closed" event
+  w.put("events/1.json", { kind: "attention", session: "s1", cwd: "/w/p", text: "看" });
+  w.beats(10);
+  assert.equal(w.beats(30), 0);
+  assert.ok(fs.statSync(path.join(w.home, "WinAiTools", "overlay.log")).size < 5000, "the log must not flood");
+});
+
+test("after a renderer crash clicks pass through again", async (t) => {
+  const w = await launch(t);
+  w.ipc.setInteractive(true);
+  w.windows[0].calls.length = 0;
+  w.windows[0].webContents.emit("render-process-gone");
+  assert.deepEqual(w.windows[0].calls.filter(([name]) => name !== "reload"),
+    [["setIgnoreMouseEvents", true, { forward: true }], ["setFocusable", false]]);
+});
+
+test("--stop clears the traces of an overlay that was shut down with Windows", async (t) => {
+  const w = await launch(t, { argv: ["--stop"], prepare: (root) => fs.writeFileSync(path.join(root, "app.json"), "{}") });
+  assert.deepEqual([w.quits, fs.existsSync(path.join(w.root, "app.json")), w.windows.length], [1, false, 0]);
+});
+
+test("--stop leaves the files to the overlay that is running", async (t) => {
+  const w = await launch(t, { argv: ["--stop"], lock: false, prepare: (root) => fs.writeFileSync(path.join(root, "app.json"), "{}") });
+  assert.deepEqual([w.quits, fs.existsSync(path.join(w.root, "app.json"))], [1, true]);
+});
+
+test("a question goes back to a user who is at the terminal, even if the first try fails", async (t) => {
+  const w = await launch(t, { exe: "windowsterminal.exe" });
+  const answers = path.join(w.root, "answers");
+  fs.chmodSync(answers, 0o555);
+  w.put("requests/question-s1-0000aaaa.json", question);
+  t.mock.timers.tick(250);
+  fs.chmodSync(answers, 0o755);
+  t.mock.timers.tick(250);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(answers, "question-s1-0000aaaa.json"))).action, "release");
+});
+
+test("a question stays in the overlay while a game is in front", async (t) => {
+  const w = await launch(t);
+  w.put("requests/question-s1-0000aaaa.json", question);
+  t.mock.timers.tick(500);
+  assert.deepEqual(fs.readdirSync(path.join(w.root, "answers")), []);
+  assert.equal(w.windows[0].sent.filter(([channel]) => channel === "chime").length, 1);
+});

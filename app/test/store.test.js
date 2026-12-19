@@ -104,11 +104,66 @@ test("interrupting in the terminal clears everything", () => {
   assert.deepEqual([only(s, 2).level, only(s, 2).text, only(s, 2).card], ["done", "已中断", null]);
 });
 
-test("dropping the only request goes back to busy", () => {
+test("when the hook gives up, the terminal still waits, so the alert stays without a card", () => {
+  for (const request of [perm(), ask()]) {
+    const s = new Store();
+    s.request(request, 0);
+    const [before] = s.view(1).needs;
+    s.dropRequest(request.id, 1);
+    assert.deepEqual([only(s, 2).level, only(s, 2).card, s.view(2).needs], ["need", null, [before]]);
+    s.event(ev("tool", { text: "next" }), 3);
+    assert.equal(only(s, 4).level, "busy");
+  }
+});
+
+test("a prompt the session gave itself does not remove a subagent's pending approval", () => {
+  const s = new Store();
+  s.request(perm("permission-s1-1", { agent: "b" }), 0);
+  s.event(ev("prompt"), 1);
+  assert.deepEqual([only(s, 2).level, only(s, 2).card.id], ["need", "permission-s1-1"]);
+});
+
+test("a subagent approval handled in the terminal ends its alert", () => {
+  const s = new Store();
+  s.request(perm("permission-s1-1", { agent: "a1" }), 0);
+  s.answered("permission-s1-1", "release", 1);
+  s.event(ev("settled", { digest: "other", agent: "a2" }), 2);
+  assert.equal(only(s, 3).level, "need");
+  s.event(ev("settled", { digest: "d1", agent: "a1" }), 4);
+  assert.notEqual(only(s, 5).level, "need");
+});
+
+test("a denied subagent approval ends once that subagent moves on", () => {
+  const s = new Store();
+  s.request(perm("permission-s1-1", { agent: "a1" }), 0);
+  s.answered("permission-s1-1", "release", 1);
+  s.event(ev("tool", { agent: "a1", text: "x" }), 2);
+  assert.notEqual(only(s, 3).level, "need");
+});
+
+test("answering for a subagent leaves the main session's question and reply box alone", () => {
+  const s = new Store();
+  s.event(stop("继续吗？"), 0);
+  s.request(reply(), 1);
+  s.request(perm("permission-s1-1", { agent: "a1" }), 2);
+  s.answered("permission-s1-1", "allow", 3);
+  assert.deepEqual([only(s, 4).level, only(s, 4).text, only(s, 4).card.type], ["need", "继续吗？", "reply"]);
+});
+
+test("stopping clears the main session's decisions even if their digest never matched", () => {
   const s = new Store();
   s.request(perm(), 0);
-  s.dropRequest(perm().id, 1);
-  assert.equal(only(s, 2).level, "busy");
+  s.event(stop("好了。"), 1);
+  assert.deepEqual([only(s, 2).level, only(s, 2).card], ["done", null]);
+});
+
+test("a new wait replacing the old one keeps the session", () => {
+  const s = new Store();
+  s.event(stop("发布吗？"), 0);
+  s.request(reply(), 1);
+  s.request({ ...reply(), id: "reply-s1-2" }, 2);
+  s.dropRequest("reply-s1-1", 2);
+  assert.equal(only(s, 10 * MIN).card.id, "reply-s1-2");
 });
 
 test("several cards are shown one at a time in order of arrival", () => {

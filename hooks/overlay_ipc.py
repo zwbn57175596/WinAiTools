@@ -48,7 +48,7 @@ class Mailbox:
         except OSError:
             return False
         finally:
-            probe.unlink(missing_ok=True)
+            _remove(probe)
 
     def _closed(self) -> bool:
         """The overlay was quit on purpose: it removes app.json on the way out."""
@@ -59,10 +59,16 @@ class Mailbox:
         _write(self.events / name, {"v": 1, **event})
 
     def cancel_replies(self, session: str) -> None:
-        prefix = f"reply-{session}-"
-        for path in self.requests.iterdir():
-            if path.name.startswith(prefix):
-                path.unlink(missing_ok=True)
+        for path in self.requests.glob(f"reply-{session}-*.json"):
+            _remove(path)
+
+    def cancel_decisions(self, session: str, matches: Callable[[dict], bool]) -> None:
+        """Ends the wait of permission and question hooks that the terminal has already dealt with."""
+        for kind in ("permission", "question"):
+            for path in self.requests.glob(f"{kind}-{session}-*.json"):
+                request = _read(path)
+                if request and matches(request):
+                    _remove(path)
 
     def ask(self, request: dict, timeout: float, still_wanted: Callable[[], bool], poll: float = 0.1) -> dict | None:
         """Post a request and wait. None means: let the terminal handle it."""
@@ -89,14 +95,21 @@ class Mailbox:
                 time.sleep(poll)
             return None
         finally:
-            path.unlink(missing_ok=True)
-            answer_path.unlink(missing_ok=True)
+            _remove(path)
+            _remove(answer_path)
 
 
 def _write(path: Path, data: dict) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
+
+
+def _remove(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass  # Windows refuses while a virus scanner has it open; the overlay clears stale files
 
 
 def _touch(path: Path) -> bool:

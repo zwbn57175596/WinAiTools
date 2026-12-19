@@ -9,7 +9,10 @@ const { Mailbox } = require("../src/mailbox");
 const SEC = 1000;
 function setup(t, prepare) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "overlay-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => {
+    for (const dir of ["events", "requests", "answers"]) fs.chmodSync(path.join(root, dir), 0o755);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
   prepare?.(root);
   const seen = { events: [], requests: [], drops: [] };
   const box = new Mailbox(root, {
@@ -85,6 +88,45 @@ test("events are delivered before drops, so a new prompt is seen before its old 
   put("events/1.json", { n: 1 });
   box.poll(1);
   assert.deepEqual(order, ["event", "drop"]);
+});
+
+test("a new wait that replaces an old one in the same poll is announced last", (t) => {
+  const order = [];
+  const { root, put } = setup(t);
+  const box = new Mailbox(root, { onEvent: () => {}, onRequest: (r) => order.push(`+${r.id}`), onDrop: (id) => order.push(`-${id}`) });
+  put("requests/reply-s1-0000aaaa.json", request("reply-s1-0000aaaa"));
+  box.poll(0);
+  fs.rmSync(path.join(root, "requests/reply-s1-0000aaaa.json"));
+  put("requests/reply-s1-0000bbbb.json", request("reply-s1-0000bbbb"));
+  box.poll(1);
+  assert.deepEqual(order, ["+reply-s1-0000aaaa", "-reply-s1-0000aaaa", "+reply-s1-0000bbbb"]);
+});
+
+test("an event that cannot be deleted is delivered only once", (t) => {
+  const { box, seen, put, root } = setup(t);
+  put("events/1.json", { n: 1 });
+  fs.chmodSync(path.join(root, "events"), 0o555);
+  for (let i = 0; i < 5; i++) box.poll(i * 10 * SEC);
+  assert.deepEqual(seen.events, [{ n: 1 }]);
+});
+
+test("a stale request that cannot be deleted does not come back", (t) => {
+  const { box, seen, put, root } = setup(t);
+  put("requests/permission-s1-0000aaaa.json", request());
+  fs.chmodSync(path.join(root, "requests"), 0o555);
+  for (let i = 0; i < 5; i++) box.poll(i * 10 * SEC);
+  assert.deepEqual([seen.requests.length, seen.drops.length], [1, 1]);
+});
+
+test("an answer that could not be written can be tried again", (t) => {
+  const { box, put, root, ls } = setup(t);
+  put("requests/permission-s1-0000aaaa.json", request());
+  box.poll(0);
+  fs.chmodSync(path.join(root, "answers"), 0o555);
+  assert.equal(box.answer("permission-s1-0000aaaa", "allow"), false);
+  fs.chmodSync(path.join(root, "answers"), 0o755);
+  assert.equal(box.answer("permission-s1-0000aaaa", "allow"), true);
+  assert.deepEqual(ls("answers"), ["permission-s1-0000aaaa.json"]);
 });
 
 test("answer writes one complete file", (t) => {

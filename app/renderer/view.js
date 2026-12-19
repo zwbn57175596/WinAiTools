@@ -13,7 +13,8 @@ const shell = $("shell");
 
 let view = { pill: [], banner: null, rows: [] };
 let opened = false;
-let selected = null; // { session, cardId, level }
+let selected = null; // { session, cardId, level, text }
+let pointerInside = false;
 let typing = false;
 let interactive = false;
 let openTimer = null;
@@ -44,7 +45,9 @@ function clock(since) {
 
 function render() {
   const current = selected && view.rows.find((row) => row.session === selected.session);
-  if (selected && (!current || (current.card?.id ?? null) !== selected.cardId || (!selected.cardId && current.level !== selected.level))) {
+  const sameCard = current && (current.card?.id ?? null) === selected.cardId;
+  const changed = sameCard && !selected.cardId && (current.level !== selected.level || current.text !== selected.text);
+  if (selected && (!sameCard || changed)) {
     stopTyping();
     selected = null;
   }
@@ -109,7 +112,7 @@ function drawList() {
 }
 
 function select(row) {
-  selected = { session: row.session, cardId: row.card?.id ?? null, level: row.level };
+  selected = { session: row.session, cardId: row.card?.id ?? null, level: row.level, text: row.text };
   const draw = { permission: drawPermission, question: drawQuestion, reply: drawReply }[row.card?.type] ?? drawPlain;
   $("detail").replaceChildren(
     el("div", { className: "head" },
@@ -127,6 +130,12 @@ function deselect() {
   render();
 }
 
+/** Characters that are invisible or reorder text could make a command look like another one. */
+function revealHidden(text) {
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
+    (char) => `⟨U+${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
+}
+
 function drawPermission({ card, level }) {
   const decide = [
     action("允许一次", () => send(card, "allow"), "main"),
@@ -136,7 +145,7 @@ function drawPermission({ card, level }) {
   setTimeout(() => { for (const button of decide) button.disabled = false; }, CLICK_GUARD);
   return [
     el("div", { textContent: `想使用 ${card.tool}` }),
-    el("pre", { className: "body", textContent: card.detail }),
+    el("pre", { className: "body", textContent: revealHidden(card.detail) }),
     el("div", { className: "actions" }, ...decide, toTerminal(card), ...dismissal(level)),
   ];
 }
@@ -216,7 +225,7 @@ async function send(card, kind, extra = {}) {
   const sent = await overlay.answer(card.id, kind, extra);
   if (sent) stopTyping();
   else if (!document.querySelector(".notice")) {
-    $("detail").append(el("div", { className: "notice", textContent: "这个请求已经失效，请到终端里处理。" }));
+    $("detail").append(el("div", { className: "notice", textContent: "这个请求已经失效或没有送达。可以再点一次，不行就到终端里处理。" }));
   }
   return sent;
 }
@@ -234,6 +243,7 @@ function stopTyping() {
   typing = false;
   document.activeElement?.blur();
   overlay.setTyping(false);
+  if (!pointerInside) pointerAt(false);
 }
 
 // --- mouse: clicks go to whatever is underneath, except on the opened panel
@@ -251,6 +261,7 @@ function close() {
 }
 
 function pointerAt(inside) {
+  pointerInside = inside;
   if (opened) setInteractive(inside);
   if (inside) {
     clearTimeout(closeTimer);

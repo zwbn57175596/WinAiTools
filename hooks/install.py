@@ -43,7 +43,10 @@ def install(settings: Path, home: Path, overlay_dir: Path) -> Path | None:
     after = _without_ours(before)
     hooks = after.setdefault("hooks", {})
     for event, matcher, mode, timeout, extra in ENTRIES:
-        command = f"/usr/bin/python3 {home / 'hooks' / 'overlay_hook.py'} {mode}"
+        script = home / "hooks" / "overlay_hook.py"
+        # A session may still hold this command after uninstalling. Python exits 2 for a missing
+        # script, and Claude Code takes exit code 2 as "block".
+        command = f"test ! -f {script} || exec /usr/bin/python3 {script} {mode}"
         group = {"hooks": [{"type": "command", "command": command, "timeout": timeout, **extra}]}
         if matcher:
             group = {"matcher": matcher, **group}
