@@ -1,0 +1,266 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { Store } = require("../src/store");
+
+const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN;
+const ev = (kind, extra = {}) => ({ v: 1, kind, session: "s1", cwd: "/w/proj", title: "", agent: "", text: "", ...extra });
+const stop = (text, extra = {}) => ev("stop", { text, background: false, ...extra });
+const perm = (id = "permission-s1-1", extra = {}) => ({
+  v: 1, id, type: "permission", session: "s1", cwd: "/w/proj", tool: "Bash", detail: "rm a\nrm b", digest: "d1", ...extra });
+const ask = (id = "question-s1-1") => ({
+  v: 1, id, type: "question", session: "s1", cwd: "/w/proj", questions: [{ question: "选哪个？", options: [{ label: "A" }] }] });
+const reply = (session = "s1") => ({ v: 1, id: `reply-${session}-1`, type: "reply", session, cwd: "/w/proj" });
+const only = (store, now) => { const rows = store.view(now).rows; assert.equal(rows.length, 1); return rows[0]; };
+
+test("a closing question needs the user and shows the question", () => {
+  const s = new Store();
+  s.event(ev("prompt"), 0);
+  s.event(stop("做完了。\n\n要提交吗？"), 5 * SEC);
+  const row = only(s, 6 * SEC);
+  assert.deepEqual([row.level, row.text, row.since, row.project], ["need", "要提交吗？", 5 * SEC, "proj"]);
+});
+
+test("a plain finish is done", () => {
+  const s = new Store();
+  s.event(stop("全部通过。"), 0);
+  assert.deepEqual([only(s, 1).level, only(s, 1).text], ["done", "全部通过。"]);
+  assert.equal(s.view(1).banner, null);
+});
+
+test("stopping with background work is still busy, unless it asks", () => {
+  const s = new Store();
+  s.event(stop("等结果。", { background: true }), 0);
+  assert.equal(only(s, 1).level, "busy");
+  s.event(stop("先用 A 吗？", { background: true }), 2);
+  assert.equal(only(s, 3).level, "need");
+});
+
+for (const [kind, extra, text] of [
+  ["failure", { text: "Rate limited" }, "接口报错：Rate limited"],
+  ["attention", { text: "需要登录", reason: "elicitation_dialog" }, "需要登录"],
+]) test(`${kind} needs the user`, () => {
+  const s = new Store();
+  s.event(ev(kind, extra), 0);
+  assert.deepEqual([only(s, 1).level, only(s, 1).text], ["need", text]);
+});
+
+test("permission and question requests need the user", () => {
+  const s = new Store();
+  s.request(perm(), 0);
+  let row = only(s, 1);
+  assert.deepEqual([row.level, row.text, row.card.type, row.card.detail], ["need", "Bash：rm a", "permission", "rm a\nrm b"]);
+  s.answered(perm().id, "allow", 2);
+  assert.deepEqual([only(s, 3).level, only(s, 3).card], ["busy", null]);
+  s.request(ask(), 4);
+  row = only(s, 5);
+  assert.deepEqual([row.level, row.text, row.card.questions.length], ["need", "选哪个？", 1]);
+});
+
+test("a reply request only adds an input box", () => {
+  const s = new Store();
+  s.event(stop("第一段。\n\n全部通过。\n第二行。"), 0);
+  s.request(reply(), 1);
+  const row = only(s, 2);
+  assert.deepEqual([row.level, row.card.type, row.card.text, row.text], ["done", "reply", "全部通过。\n第二行。", "全部通过。 第二行。"]);
+});
+
+for (const kind of ["prompt", "tool"]) test(`${kind} ends the alert`, () => {
+  const s = new Store();
+  s.event(stop("继续吗？"), 0);
+  s.event(ev(kind, { text: kind === "tool" ? "Run tests" : "" }), 1);
+  assert.equal(only(s, 2).level, "busy");
+  if (kind === "tool") assert.equal(only(s, 2).text, "Run tests");
+});
+
+test("a tool event does not remove a pending permission", () => {
+  const s = new Store();
+  s.request(perm(), 0);
+  s.event(ev("tool", { text: "别的" }), 1);
+  assert.equal(only(s, 2).level, "need");
+});
+
+test("subagent activity keeps the alert", () => {
+  const s = new Store();
+  s.event(stop("继续吗？"), 0);
+  s.event(ev("tool", { text: "x", agent: "a1" }), 1);
+  s.event(ev("settled", { digest: "zz", agent: "a1" }), 1);
+  assert.deepEqual([only(s, 2).level, only(s, 2).text], ["need", "继续吗？"]);
+});
+
+test("settled removes only the matching permission", () => {
+  const s = new Store();
+  s.request(perm("permission-s1-1"), 0);
+  s.request(perm("permission-s1-2", { digest: "d2" }), 1);
+  s.event(ev("settled", { digest: "d1", agent: "a1" }), 2);
+  assert.equal(only(s, 3).card.id, "permission-s1-2");
+  s.event(ev("settled", { digest: "d2" }), 4);
+  assert.deepEqual([only(s, 5).level, only(s, 5).card], ["busy", null]);
+});
+
+test("interrupting in the terminal clears everything", () => {
+  const s = new Store();
+  s.request(perm(), 0);
+  s.event(ev("interrupted"), 1);
+  assert.deepEqual([only(s, 2).level, only(s, 2).text, only(s, 2).card], ["done", "已中断", null]);
+});
+
+test("dropping the only request goes back to busy", () => {
+  const s = new Store();
+  s.request(perm(), 0);
+  s.dropRequest(perm().id, 1);
+  assert.equal(only(s, 2).level, "busy");
+});
+
+test("several cards are shown one at a time in order of arrival", () => {
+  const s = new Store();
+  s.request(perm("permission-s1-1"), 0);
+  s.request(perm("permission-s1-2"), 1);
+  assert.equal(only(s, 2).card.id, "permission-s1-1");
+  s.answered("permission-s1-1", "deny", 3);
+  assert.deepEqual([only(s, 4).card.id, only(s, 4).level], ["permission-s1-2", "need"]);
+});
+
+test("releasing to the terminal keeps the alert without a card or a new chime key", () => {
+  const s = new Store();
+  s.request(ask(), 0);
+  const [before] = s.view(1).needs;
+  s.answered(ask().id, "release", 2);
+  const row = only(s, 3);
+  assert.deepEqual([row.level, row.text, row.card, row.since], ["need", "选哪个？", null, 0]);
+  assert.deepEqual(s.view(3).needs, [before]);
+  s.event(ev("settled", { digest: "x" }), 4);
+  assert.equal(only(s, 5).level, "busy");
+});
+
+test("dismiss silences this reason but not the next one", () => {
+  const s = new Store();
+  s.event(stop("继续吗？"), 0);
+  const first = s.view(1).needs[0].key;
+  s.dismiss("s1", 2);
+  assert.deepEqual([only(s, 3).level, s.view(3).needs], ["done", []]);
+  s.event(stop("继续吗？"), 4);
+  assert.equal(only(s, 5).level, "need");
+  assert.notEqual(s.view(5).needs[0].key, first);
+});
+
+test("a dismissed permission can still be answered", () => {
+  const s = new Store();
+  s.request(perm(), 0);
+  s.dismiss("s1", 1);
+  assert.deepEqual([only(s, 2).level, only(s, 2).card.id], ["done", "permission-s1-1"]);
+});
+
+test("the permission notification is not counted twice, in either order", () => {
+  const note = ev("attention", { text: "Claude needs your permission", reason: "permission_prompt" });
+  const a = new Store(); a.request(perm(), 0); a.event(note, 1);
+  const b = new Store(); b.event(note, 0); b.request(perm(), 1);
+  for (const s of [a, b]) {
+    assert.equal(s.view(2).needs.length, 1);
+    s.answered(perm().id, "allow", 3);
+    assert.equal(only(s, 4).level, "busy");
+  }
+});
+
+test("any event creates a session and end removes it", () => {
+  const s = new Store();
+  s.event(ev("tool", { text: "x" }), 0);
+  assert.equal(only(s, 1).level, "busy");
+  s.event(ev("end"), 2);
+  assert.deepEqual(s.view(3), { pill: [], banner: null, rows: [], needs: [] });
+  s.event(ev("end", { session: "never-seen" }), 4);
+  assert.equal(s.view(5).rows.length, 0);
+});
+
+test("a start in the middle of work (compaction) changes nothing", () => {
+  const s = new Store();
+  s.event(ev("tool", { text: "x" }), 0);
+  s.event(ev("start"), 1);
+  assert.deepEqual([only(s, 2).level, only(s, 2).text], ["busy", "x"]);
+});
+
+test("silent busy sessions go stale after 30 minutes and vanish after 24 hours", () => {
+  const s = new Store();
+  s.event(ev("tool", { text: "x" }), 0);
+  assert.equal(only(s, 30 * MIN - 1).level, "busy");
+  assert.equal(only(s, 30 * MIN).level, "stale");
+  assert.equal(s.view(24 * HOUR).rows.length, 0);
+});
+
+test("subagent activity keeps a busy session from going stale", () => {
+  const s = new Store();
+  s.event(ev("tool", { text: "x" }), 0);
+  s.event(ev("tool", { agent: "a1" }), 20 * MIN);
+  assert.equal(only(s, 40 * MIN).level, "busy");
+});
+
+test("an idle session whose hook vanished is removed after a minute", () => {
+  const s = new Store();
+  s.event(stop("继续吗？"), 0);
+  s.request(reply(), 1);
+  s.dropRequest(reply().id, 10 * SEC);
+  assert.equal(s.view(69 * SEC).rows.length, 1);
+  assert.equal(s.view(70 * SEC).rows.length, 0);
+});
+
+test("a session that resumes work is not removed when its old wait ends", () => {
+  for (const order of ["drop first", "event first"]) {
+    const s = new Store();
+    s.event(stop("好了。"), 0);
+    s.request(reply(), 1);
+    if (order === "drop first") { s.dropRequest(reply().id, 2); s.event(ev("prompt"), 3); }
+    else { s.event(ev("prompt"), 2); s.dropRequest(reply().id, 3); }
+    assert.equal(s.view(10 * MIN).rows.length, 1, order);
+  }
+});
+
+test("replying makes the session busy and keeps it", () => {
+  const s = new Store();
+  s.event(stop("继续吗？"), 0);
+  s.request(reply(), 1);
+  s.answered(reply().id, "reply", 2);
+  s.dropRequest(reply().id, 3);
+  assert.equal(only(s, 5 * MIN).level, "busy");
+});
+
+test("banner shows the longest wait and counts the rest; waiting rows come first", () => {
+  const s = new Store();
+  s.event(ev("tool", { session: "busy", text: "x", cwd: "/w/b" }), 0);
+  s.event(stop("二？", { session: "s2", cwd: "/w/two" }), 2);
+  s.event(stop("一？", { session: "s1", cwd: "/w/one" }), 1);
+  const v = s.view(10);
+  assert.deepEqual(v.banner, { session: "s1", project: "one", text: "一？", since: 1, more: 1 });
+  assert.deepEqual(v.rows.map((r) => r.session), ["s1", "s2", "busy"]);
+  assert.deepEqual(v.pill, ["busy", "need", "need"]);
+});
+
+test("labels tell sessions of the same project apart", () => {
+  const s = new Store();
+  s.event(ev("start", { session: "abcd1234" }), 0);
+  assert.equal(only(s, 1).label, "proj");
+  s.event(ev("start", { session: "ef567890", title: "修登录" }), 1);
+  assert.deepEqual(s.view(2).rows.map((r) => r.label), ["proj · abcd", "proj · 修登录"]);
+});
+
+test("same folder name in different places also needs telling apart", () => {
+  const s = new Store();
+  s.event(ev("start", { session: "aaaa1", cwd: "/x/app" }), 0);
+  s.event(ev("start", { session: "bbbb2", cwd: "/y/app" }), 0);
+  assert.deepEqual(s.view(1).rows.map((r) => r.label), ["app · aaaa", "app · bbbb"]);
+});
+
+test("the project name does not follow later directory changes", () => {
+  const s = new Store();
+  s.event(ev("start"), 0);
+  s.event(ev("tool", { cwd: "/w/proj/app", text: "x" }), 1);
+  assert.equal(only(s, 2).project, "proj");
+});
+
+test("messy input does not break the view", () => {
+  const s = new Store();
+  s.event({ kind: "stop", session: "s1" }, 0);
+  s.event({ kind: "???", session: "s2" }, 0);
+  s.event({}, 0);
+  s.request({ id: "permission-s1-9", type: "permission", session: "s1" }, 0);
+  s.request({ id: "question-s1-9", type: "question", session: "s1" }, 0);
+  assert.equal(s.view(1).rows.length, 1);
+});

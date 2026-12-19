@@ -1,0 +1,201 @@
+const { isQuestion, lastParagraph } = require("./question");
+
+const STALE_AFTER = 30 * 60_000;
+const FORGET_AFTER = 24 * 60 * 60_000;
+const ORPHAN_AFTER = 60_000;
+const LEVEL_ORDER = { need: 0, busy: 1, done: 2, stale: 3 };
+
+const projectOf = (cwd) => cwd.split("/").filter(Boolean).at(-1) ?? "未知项目";
+const oneLine = (text) => text.replace(/\s+/g, " ").trim().slice(0, 300);
+const str = (value) => (typeof value === "string" ? value : "");
+
+/**
+ * Everything known about the running sessions, and what the overlay should show.
+ *
+ * A session is waiting ("need") while it has an alert or an undismissed permission or
+ * question card. Otherwise its own activity ("busy" or "done") decides.
+ */
+class Store {
+  #sessions = new Map();
+  #alertCount = 0;
+
+  event(event, now) {
+    const handler = {
+      start: () => {},
+      end: (s) => this.#sessions.delete(s.id),
+      prompt: (s) => { this.#clear(s); this.#activity(s, "busy", "开始处理", now); },
+      tool: (s) => this.#working(s, event, now),
+      settled: (s) => {
+        s.cards = s.cards.filter((card) => card.type !== "permission" || card.digest !== event.digest);
+        this.#working(s, event, now);
+      },
+      interrupted: (s) => { this.#clear(s); this.#activity(s, "done", "已中断", now); },
+      failure: (s) => this.#alert(s, `接口报错：${str(event.text)}`, now),
+      attention: (s) => {
+        const hasCard = s.cards.some((card) => card.type !== "reply");
+        if (event.reason !== "permission_prompt" || !hasCard) this.#alert(s, str(event.text) || "在等你处理", now, event.reason);
+      },
+      stop: (s) => this.#stopped(s, event, now),
+    }[event.kind];
+    if (!handler || !event.session) return;
+    if (event.kind === "end" && !this.#sessions.has(event.session)) return;
+    handler(this.#session(event, now));
+  }
+
+  request(request, now) {
+    const s = this.#session(request, now);
+    if (s.cards.some((card) => card.id === request.id)) return;
+    if (s.alert?.reason === "permission_prompt") s.alert = null;
+    if (request.type !== "reply") s.level = "busy"; // it is in the middle of a tool call
+    s.cards.push({
+      id: request.id, type: request.type, since: now, dismissed: false, digest: request.digest,
+      tool: str(request.tool), detail: str(request.detail),
+      questions: Array.isArray(request.questions) ? request.questions : [],
+    });
+  }
+
+  /** The hook stopped waiting without an answer from the overlay. */
+  dropRequest(id, now) {
+    const { s, card } = this.#find(id);
+    if (!card) return;
+    s.cards = s.cards.filter((other) => other !== card);
+    if (card.type === "reply") s.orphanSince = now;
+  }
+
+  /** The user acted on a card. */
+  answered(id, action, now) {
+    const { s, card } = this.#find(id);
+    if (!card) return;
+    s.cards = s.cards.filter((other) => other !== card);
+    if (action === "release") {
+      s.alert = { key: card.id, text: cardText(card), since: card.since, reason: "released" };
+      return;
+    }
+    if (card.type === "reply") s.alert = null;
+    this.#activity(s, "busy", card.type === "reply" ? "收到你的回复" : s.text, now);
+  }
+
+  dismiss(session, now) {
+    const s = this.#sessions.get(session);
+    if (!s) return;
+    const text = this.#need(s)?.text ?? s.text;
+    s.alert = null;
+    for (const card of s.cards) card.dismissed = true;
+    this.#activity(s, "done", text, now);
+  }
+
+  view(now) {
+    for (const s of this.#sessions.values()) {
+      const orphaned = s.orphanSince !== null && s.level !== "busy" && now - s.orphanSince >= ORPHAN_AFTER;
+      if (orphaned || now - s.seen >= FORGET_AFTER) this.#sessions.delete(s.id);
+    }
+    const inOrder = [...this.#sessions.values()].map((s) => this.#row(s, now));
+    const rows = [...inOrder].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] || (a.level === "need" ? a.since - b.since : 0));
+    const waiting = rows.filter((row) => row.level === "need");
+    const [first] = waiting;
+    return {
+      pill: inOrder.map((row) => row.level),
+      banner: first
+        ? { session: first.session, project: first.label, text: first.text, since: first.since, more: waiting.length - 1 }
+        : null,
+      rows,
+      needs: waiting.map((row) => ({ key: this.#need(this.#sessions.get(row.session)).key })),
+    };
+  }
+
+  #session(message, now) {
+    let s = this.#sessions.get(message.session);
+    if (!s) {
+      s = {
+        id: message.session, cwd: "", title: "", level: "done", text: "", closing: "",
+        since: now, seen: now, alert: null, cards: [], orphanSince: null,
+      };
+      this.#sessions.set(s.id, s);
+    }
+    s.cwd ||= str(message.cwd); // the first one: Claude may change directory later
+    s.title = str(message.title) || s.title;
+    s.seen = now;
+    s.orphanSince = null;
+    return s;
+  }
+
+  #find(id) {
+    for (const s of this.#sessions.values()) {
+      const card = s.cards.find((other) => other.id === id);
+      if (card) return { s, card };
+    }
+    return {};
+  }
+
+  #activity(s, level, text, now) {
+    if (s.level !== level) s.since = now;
+    s.level = level;
+    s.text = text;
+  }
+
+  #working(s, event, now) {
+    if (event.agent) return; // a subagent's work says nothing about what the main session waits for
+    s.alert = null;
+    this.#activity(s, "busy", str(event.text) || s.text, now);
+  }
+
+  #stopped(s, event, now) {
+    const text = str(event.text);
+    s.closing = lastParagraph(text);
+    s.alert = null;
+    if (isQuestion(text)) this.#alert(s, s.closing, now);
+    else if (event.background) this.#activity(s, "busy", "后台任务还在跑", now);
+    else {
+      s.since = now;
+      this.#activity(s, "done", s.closing || "已完成", now);
+    }
+  }
+
+  #alert(s, text, now, reason = "") {
+    s.alert = { key: `alert-${++this.#alertCount}`, text, since: now, reason };
+    s.level = "done";
+  }
+
+  #clear(s) {
+    s.alert = null;
+    s.cards = [];
+  }
+
+  #need(s) {
+    const card = s.cards.find((other) => other.type !== "reply" && !other.dismissed);
+    if (card) return { key: card.id, text: cardText(card), since: card.since };
+    return s.alert;
+  }
+
+  #row(s, now) {
+    const need = this.#need(s);
+    const stale = !need && s.level === "busy" && now - s.seen >= STALE_AFTER;
+    const level = need ? "need" : stale ? "stale" : s.level;
+    const project = projectOf(s.cwd);
+    return {
+      session: s.id, project, label: this.#label(s, project), level,
+      text: oneLine(need?.text ?? s.text), since: need?.since ?? s.since, card: this.#card(s),
+    };
+  }
+
+  #card(s) {
+    const decisions = s.cards.filter((card) => card.type !== "reply");
+    const card = decisions.find((other) => !other.dismissed) ?? decisions[0]
+      ?? (s.level === "busy" ? undefined : s.cards[0]);
+    if (!card) return null;
+    const { type, id, tool, detail, questions } = card;
+    return { type, id, tool, detail, questions, text: type === "reply" ? s.alert?.text ?? s.closing : "" };
+  }
+
+  #label(s, project) {
+    const twin = [...this.#sessions.values()].some((other) => other !== s && projectOf(other.cwd) === project);
+    return twin ? `${project} · ${s.title || s.id.slice(0, 4)}` : project;
+  }
+}
+
+function cardText(card) {
+  if (card.type === "question") return str(card.questions[0]?.question) || "有问题要你选";
+  return `${card.tool}：${card.detail.trim().split("\n")[0]}`;
+}
+
+module.exports = { Store };
