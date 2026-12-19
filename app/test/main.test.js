@@ -92,6 +92,20 @@ test("a window that disappears is replaced, so alerts keep showing", async (t) =
   assert.equal(w.windows[1].sent.find(([channel]) => channel === "view")[1].banner.text, "看");
 });
 
+test("quitting does not bring the window back", async (t) => {
+  const w = await launch(t);
+  w.app.emit("before-quit");
+  // Electron cannot close a window that is not closable, and would wait for it forever.
+  assert.deepEqual(w.windows[0].calls.at(-1), ["destroy"]);
+  w.windows[0].gone = true;
+  w.windows[0].emit("closed");
+  assert.equal(w.windows.length, 1);
+  t.mock.timers.tick(5000); // timers may still fire while Electron shuts down
+  assert.equal(w.windows.length, 1);
+  w.app.emit("will-quit");
+  assert.equal(fs.existsSync(path.join(w.root, "app.json")), false);
+});
+
 test("stops claiming to be alive when it can no longer show anything", async (t) => {
   const w = await launch(t);
   w.windows[0].gone = true; // without a "closed" event

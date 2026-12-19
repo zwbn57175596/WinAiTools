@@ -28,6 +28,7 @@ let muted = false;
 let sent = "";
 let awake = 0; // like a clock, but stands still while the computer sleeps
 let lastPoll = Date.now();
+let quitting = false;
 let healthy = true; // whether the last tick got all the way to the window
 const toRelease = new Set(); // questions that belong in the terminal
 const logged = new Map(); // error → when it was last written
@@ -61,7 +62,7 @@ function createWindow() {
     window.setFocusable(false);
     window.reload();
   });
-  window.on("closed", createWindow);
+  window.on("closed", () => { if (!quitting) createWindow(); });
   window.loadFile(path.join(__dirname, "renderer", "index.html"));
   place();
 }
@@ -88,6 +89,7 @@ function onDrop(id) {
 }
 
 function tick() {
+  if (quitting) return;
   const now = Date.now();
   awake += Math.min(Math.max(now - lastPoll, 0), 1000);
   lastPoll = now;
@@ -108,7 +110,7 @@ function tick() {
 
 /** Hooks wait for as long as this keeps coming, so it must stop when nothing can be shown. */
 function beat() {
-  if (healthy) mailbox.beat();
+  if (healthy && !quitting) mailbox.beat();
 }
 
 function update(now = Date.now()) {
@@ -203,6 +205,10 @@ if (stopping || !first) {
 } else {
   app.on("second-instance", (_event, _argv, _cwd, data) => { if (data?.stopping) app.quit(); });
   app.on("window-all-closed", () => {});
+  app.on("before-quit", () => {
+    quitting = true;
+    window?.destroy(); // it is not closable, so Electron would wait for it forever
+  });
   app.on("will-quit", () => mailbox?.close());
   app.whenReady().then(start);
 }
