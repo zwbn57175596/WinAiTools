@@ -53,7 +53,7 @@ WSL 里的钩子脚本（Python）和 Windows 上的浮窗（Electron）通过 `
 
 | 项目 | 技术栈 | WSL | 批准 | 选项 / 输入 | 备注 |
 |---|---|---|---|---|---|
-| [DesktopAssistant](https://github.com/jbstinson/DesktopAssistant) | Tauri + Rust | 能用，需手动配钩子 | ✅ | ❌ | 桌宠风格 + 深色面板；批准实测可用 |
+| [DesktopAssistant](https://github.com/jbstinson/DesktopAssistant) | Tauri + Rust | 能用，需手动配钩子 | ✅ | ❌ | **已试用并卸载**：批准实测可用，但没有选项交互和输入框 |
 | [AgentBar-Windows](https://github.com/michalstrnadel/AgentBar-Windows) | .NET 8 WPF，MIT | ⚠️ 用 Windows 的 node.exe 跑钩子可以绕过进程号问题 | ❌ 实测 | ❌ 实测 | **已试用并卸载**：请求能送达，但界面一直不显示，答不了。安装时会静默改写 Windows 上 Claude、Codex、Gemini、Copilot 的配置，卸载程序不会还原。`permission.js` 的文件队列协议仍值得参考 |
 | [claude-notch-windows](https://github.com/frobinson47/claude-notch-windows) | Python + PySide6，MIT | 未知 | ⚠️ 实验功能 | ❌ | 可作为 fork 起点 |
 | [claudeusagewin](https://github.com/sr-kai/claudeusagewin) | C# WPF，MIT | ✅ | ❌ | ❌ | 只显示状态 |
@@ -62,7 +62,3 @@ WSL 里的钩子脚本（Python）和 Windows 上的浮窗（Electron）通过 `
 macOS 上可参考的交互设计：[AgentBar](https://github.com/michalstrnadel/AgentBar)、[Roll-Call](https://github.com/jinx1016/Roll-Call)、[agent-huddle](https://github.com/sylvain-elias/agent-huddle)、[jattends](https://github.com/msllrs/jattends)。
 
 **结论**：没有一个现成工具同时满足"WSL 支持 + 批准 + 选项交互 + 输入框"，所以自己实现。
-
-## 卸载 DesktopAssistant
-
-从 `~/.claude/settings.json` 里删掉命令含 `da-hook.exe` 的钩子，不要整份还原旧备份，否则会丢掉后来的改动。然后在 Windows 设置里卸载它，并删除 `%APPDATA%\DesktopAssistant`。
