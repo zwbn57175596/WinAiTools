@@ -1,0 +1,158 @@
+import copy
+import json
+
+import pytest
+
+from install import install, uninstall
+
+RTK = {"matcher": "Bash", "hooks": [{"type": "command", "command": "rtk hook claude"}]}
+DA = {"hooks": [{"type": "command", "command": "/mnt/c/x/da-hook.exe", "timeout": 5}]}
+ORIGINAL = {"model": "opus", "theme": "暗色", "hooks": {"PreToolUse": [RTK, DA], "Stop": [DA]}}
+OURS = "winaitools/hooks/overlay_hook.py"
+
+
+@pytest.fixture
+def home(tmp_path):
+    return tmp_path / "share" / "winaitools"
+
+
+@pytest.fixture
+def settings(tmp_path):
+    path = tmp_path / "claude" / "settings.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(ORIGINAL, indent=2, ensure_ascii=False))
+    return path
+
+
+@pytest.fixture
+def overlay(tmp_path):
+    return tmp_path / "overlay"
+
+
+def load(path):
+    return json.loads(path.read_text())
+
+
+def ours(data):
+    """(event, matcher, mode, timeout, async, asyncRewake) for each of our entries."""
+    return {
+        (event, group.get("matcher"), hook["command"].split()[-1], hook["timeout"],
+         hook.get("async", False), hook.get("asyncRewake", False))
+        for event, groups in data["hooks"].items() for group in groups for hook in group["hooks"]
+        if OURS in hook["command"]
+    }
+
+
+def test_install_adds_every_entry(settings, home, overlay):
+    install(settings, home, overlay)
+    plain = {(e, None, "event", 5, False, False) for e in
+             ("SessionStart", "SessionEnd", "UserPromptSubmit", "Notification", "StopFailure", "Interrupt")}
+    assert ours(load(settings)) == plain | {
+        ("PreToolUse", "*", "event", 5, True, False),
+        ("PostToolUse", "*", "event", 5, True, False),
+        ("PostToolUseFailure", "*", "event", 5, True, False),
+        ("PreToolUse", "AskUserQuestion", "question", 7230, False, False),
+        ("PermissionRequest", "*", "permission", 7230, False, False),
+        ("Stop", None, "stop", 43230, False, True),
+    }
+
+
+def test_install_keeps_existing_hooks(settings, home, overlay):
+    install(settings, home, overlay)
+    data = load(settings)
+    assert data["hooks"]["PreToolUse"][:2] == [RTK, DA]
+    assert data["hooks"]["Stop"][0] == DA
+    assert data["model"] == "opus" and "暗色" in settings.read_text()
+
+
+def test_install_copies_hooks_and_config(settings, home, overlay):
+    install(settings, home, overlay)
+    assert (home / "hooks" / "overlay_hook.py").exists() and (home / "hooks" / "overlay_ipc.py").exists()
+    assert load(home / "config.json") == {"overlay_dir": str(overlay)}
+
+
+def test_install_backs_up_first(settings, home, overlay):
+    before = settings.read_bytes()
+    backup = install(settings, home, overlay)
+    assert backup.name.startswith("settings.json.bak-winaitools-")
+    assert backup.read_bytes() == before
+
+
+def test_install_twice_is_identical(settings, home, overlay):
+    install(settings, home, overlay)
+    before = settings.read_bytes()
+    assert install(settings, home, overlay) is None
+    assert settings.read_bytes() == before
+
+
+def test_reinstall_updates_old_entry(settings, home, overlay):
+    install(settings, home, overlay)
+    want = ours(load(settings))
+    settings.write_text(settings.read_text().replace("43230", "99"))
+    install(settings, home, overlay)
+    assert ours(load(settings)) == want
+
+
+def test_uninstall_restores_original(settings, home, overlay):
+    install(settings, home, overlay)
+    uninstall(settings, home)
+    assert load(settings) == ORIGINAL
+    assert not home.exists()
+
+
+def test_uninstall_restores_settings_without_hooks(settings, home, overlay):
+    settings.write_text('{"model": "opus"}')
+    install(settings, home, overlay)
+    uninstall(settings, home)
+    assert load(settings) == {"model": "opus"}
+
+
+def test_uninstall_keeps_later_user_changes(settings, home, overlay):
+    install(settings, home, overlay)
+    data = load(settings)
+    data["model"] = "sonnet"
+    mine = {"type": "command", "command": "echo mine"}
+    data["hooks"]["SessionStart"][0]["hooks"].append(mine)
+    settings.write_text(json.dumps(data))
+    uninstall(settings, home)
+    want = copy.deepcopy(ORIGINAL)
+    want["model"] = "sonnet"
+    want["hooks"]["SessionStart"] = [{"hooks": [mine]}]
+    assert load(settings) == want
+
+
+def test_uninstall_when_never_installed(settings, home):
+    before = settings.read_bytes()
+    assert uninstall(settings, home) is None
+    assert settings.read_bytes() == before
+
+
+@pytest.mark.parametrize("broken", ['{"model": ', "[]", '{"hooks": []}', '{"hooks": {"Stop": {}}}'])
+def test_broken_settings_are_left_untouched(settings, home, overlay, broken):
+    settings.write_text(broken)
+    with pytest.raises(SystemExit):
+        install(settings, home, overlay)
+    assert settings.read_text() == broken
+    assert [p.name for p in settings.parent.iterdir()] == ["settings.json"]
+    assert not home.exists()
+
+
+def test_symlink_is_preserved(settings, home, overlay, tmp_path):
+    real = tmp_path / "dotfiles.json"
+    settings.rename(real)
+    settings.symlink_to(real)
+    install(settings, home, overlay)
+    assert settings.is_symlink() and ours(load(real))
+
+
+def test_permissions_are_preserved(settings, home, overlay):
+    settings.chmod(0o600)
+    backup = install(settings, home, overlay)
+    assert settings.stat().st_mode & 0o777 == 0o600
+    assert backup.stat().st_mode & 0o777 == 0o600
+
+
+def test_missing_settings_file_is_created(settings, home, overlay):
+    settings.unlink()
+    assert install(settings, home, overlay) is None
+    assert ours(load(settings))
