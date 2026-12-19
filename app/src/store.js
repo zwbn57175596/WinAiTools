@@ -99,6 +99,11 @@ class Store {
     this.#activity(s, "done", text, now);
   }
 
+  /** The n of the /dev/pts/n the session runs in, or null if it is not in a Windows Terminal tab. */
+  tty(session) {
+    return this.#sessions.get(session)?.tty ?? null;
+  }
+
   view(now) {
     for (const s of this.#sessions.values()) {
       const orphaned = s.orphanSince !== null && s.level !== "busy" && now - s.orphanSince >= ORPHAN_AFTER;
@@ -123,12 +128,13 @@ class Store {
     if (!s) {
       s = {
         id: message.session, cwd: "", title: "", level: "done", text: "", closing: "",
-        since: now, seen: now, alert: null, cards: [], orphanSince: null,
+        since: now, seen: now, alert: null, cards: [], orphanSince: null, tty: null,
       };
       this.#sessions.set(s.id, s);
     }
     s.cwd ||= str(message.cwd); // the first one: Claude may change directory later
     s.title = str(message.title) || s.title;
+    s.tty = Number.isInteger(message.tty) && message.tty >= 0 ? message.tty : null; // it may be resumed elsewhere
     s.seen = now;
     s.orphanSince = null;
     return s;

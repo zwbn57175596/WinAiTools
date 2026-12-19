@@ -5,6 +5,7 @@ const { Chime } = require("./src/chime");
 const { Connection } = require("./src/connection");
 const { Mailbox } = require("./src/mailbox");
 const { Store } = require("./src/store");
+const { selectTab } = require("./src/tabs");
 const win32 = require("./src/win32");
 
 const HOME = path.join(process.env.LOCALAPPDATA, "WinAiTools");
@@ -147,7 +148,17 @@ const handlers = {
     store.dismiss(session, Date.now());
     update();
   },
-  jump: () => win32.focusTerminal(),
+  async jump(session) {
+    win32.focusTerminal(); // at once; finding the tab takes a moment
+    const tty = store.tty(session);
+    if (tty === null) return;
+    try {
+      const window = await selectTab(tty);
+      if (window && inTerminal()) win32.focusTerminal(window); // unless the user has moved on meanwhile
+    } catch (error) {
+      log(error);
+    }
+  },
   setInteractive: (value) => window.setIgnoreMouseEvents(!value, { forward: true }),
   setTyping(value) {
     if (value) {

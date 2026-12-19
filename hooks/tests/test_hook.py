@@ -1,5 +1,6 @@
 import json
 import os
+import pty
 import subprocess
 import sys
 import time
@@ -304,3 +305,50 @@ def test_session_process_skips_shells():
     tree = {10: ("python3", 9), 9: ("sh", 8), 8: ("bash", 7), 7: ("claude", 1)}
     assert overlay_hook.session_process(10, tree.get) == 7
     assert overlay_hook.session_process(10, {10: ("python3", 9)}.get) is None
+
+
+# --- which terminal the session is in
+
+@pytest.fixture
+def at_terminal():
+    """A process with its own terminal, as (pid, number of that terminal)."""
+    pid, master = pty.fork()
+    if pid == 0:
+        os.execvp("sh", ["sh", "-c", "tty; exec sleep 30"])
+    line = b""
+    while not line.endswith(b"\n"):
+        line += os.read(master, 100)
+    yield pid, int(line.decode().strip().removeprefix("/dev/pts/"))
+    os.kill(pid, 9)
+    os.waitpid(pid, 0)
+    os.close(master)
+
+
+def test_terminal_number(at_terminal):
+    pid, number = at_terminal
+    assert overlay_hook.terminal(pid, {"WT_SESSION": "x"}) == number
+
+
+def test_no_terminal_number_where_windows_terminal_would_not_see_it(at_terminal):
+    pid, _ = at_terminal
+    assert overlay_hook.terminal(pid, {}) is None
+    assert overlay_hook.terminal(pid, {"WT_SESSION": "x", "TMUX": "y"}) is None
+    assert overlay_hook.terminal(None, {"WT_SESSION": "x"}) is None
+    assert overlay_hook.terminal(2**22 + 1, {"WT_SESSION": "x"}) is None
+
+
+def test_no_terminal_number_without_a_terminal():
+    proc = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    try:
+        assert overlay_hook.terminal(proc.pid, {"WT_SESSION": "x"}) is None
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_events_and_requests_say_which_terminal(box, app, monkeypatch):
+    monkeypatch.setattr(overlay_hook, "terminal", lambda pid, environ: 7)
+    run("event", {**BASE, "hook_event_name": "SessionStart"}, box)
+    app.answer_next(action="allow")
+    run("permission", PERM, box)
+    assert (events(box.root)[0]["tty"], app.seen[0]["tty"]) == (7, 7)

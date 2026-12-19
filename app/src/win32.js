@@ -49,8 +49,8 @@ function restoreForeground() {
   remembered = 0;
 }
 
-function focusTerminal() {
-  const window = FindWindowW(TERMINAL_CLASS, null);
+/** Brings a Windows Terminal window to the front: the given one, or the one used last. */
+function focusTerminal(window = FindWindowW(TERMINAL_CLASS, null)) {
   if (!window) return false;
   if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
   return SetForegroundWindow(window);

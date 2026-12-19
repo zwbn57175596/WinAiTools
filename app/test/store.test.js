@@ -319,3 +319,19 @@ test("messy input does not break the view", () => {
   s.request({ id: "question-s1-9", type: "question", session: "s1" }, 0);
   assert.equal(s.view(1).rows.length, 1);
 });
+
+test("the latest message says which terminal a session is in", () => {
+  const s = new Store();
+  assert.equal(s.tty("s1"), null);
+  s.event(ev("start", { tty: 0 }), 0);
+  assert.equal(s.tty("s1"), 0);
+  s.request({ ...reply(), tty: 3 }, 1); // resumed in another tab
+  assert.equal(s.tty("s1"), 3);
+  s.event(ev("prompt", { tty: null }), 2); // resumed outside Windows Terminal
+  assert.equal(s.tty("s1"), null);
+  for (const bad of [undefined, "4", -1, 1.5]) {
+    s.event(ev("prompt", { tty: 5 }), 3);
+    s.event(ev("prompt", { tty: bad }), 4);
+    assert.equal(s.tty("s1"), null);
+  }
+});

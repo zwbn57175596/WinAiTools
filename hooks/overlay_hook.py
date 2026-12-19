@@ -10,7 +10,7 @@ import os
 import signal
 import sys
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 from overlay_ipc import Mailbox, overlay_root
 
@@ -19,6 +19,7 @@ REPLY_SECONDS = 43200
 TEXT_LIMIT = 100_000  # whole messages: cutting one inside a code block would hide the question after it
 REPLY_POLL = 0.5
 NOTHING = (0, "", "")
+PTS_MAJOR = 136
 SHELLS = {"sh", "bash", "dash", "zsh"}
 
 EVENT_KINDS = {
@@ -173,7 +174,8 @@ def _text(value) -> str:
 
 
 def _common(payload: dict) -> dict:
-    return {"session": payload["session_id"], "cwd": _text(payload.get("cwd")), "agent": _text(payload.get("agent_id"))}
+    tty = terminal(session_process(os.getpid(), _proc_entry), os.environ)
+    return {"session": payload["session_id"], "cwd": _text(payload.get("cwd")), "agent": _text(payload.get("agent_id")), "tty": tty}
 
 
 def _post(box: Mailbox, payload: dict, kind: str, **extra) -> None:
@@ -197,6 +199,18 @@ def session_process(pid: int, lookup: Callable) -> int | None:
         if entry and entry[0] not in SHELLS:
             return pid
     return None
+
+
+def terminal(pid: int | None, environ: Mapping[str, str]) -> int | None:
+    """The n of the /dev/pts/n a process runs in, if Windows Terminal is what shows it."""
+    if pid is None or "WT_SESSION" not in environ or "TMUX" in environ:
+        return None
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    device = int(stat[stat.rindex(")") + 2:].split()[4])
+    return os.minor(device) if os.major(device) == PTS_MAJOR else None
 
 
 def _proc_entry(pid: int) -> tuple[str, int] | None:

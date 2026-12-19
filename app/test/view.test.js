@@ -167,7 +167,7 @@ test("permission: the guard applies again when the next card takes its place", a
 test("going to the terminal releases the request and jumps", async () => {
   await openCard(permission());
   await button("去终端处理").click();
-  assert.deepEqual([await calls("answer"), await calls("jump")], [[["permission-s1-1", "release", {}]], [[]]]);
+  assert.deepEqual([await calls("answer"), await calls("jump")], [[["permission-s1-1", "release", {}]], [["s1"]]]);
 });
 
 test("a huge one-line command keeps the panel in place and can be scrolled to its end", async () => {
@@ -297,7 +297,7 @@ test("an alert without a card offers the terminal and dismissing", async () => {
   await openCard(null, { text: "计划写好了，等你确认" });
   await button("跳到终端").click();
   await button("知道了").click();
-  assert.deepEqual([await calls("jump"), await calls("dismiss")], [[[]], [["s1"]]]);
+  assert.deepEqual([await calls("jump"), await calls("dismiss")], [[["s1"]], [["s1"]]]);
 });
 
 test("a finished session can be answered but has nothing to dismiss", async () => {

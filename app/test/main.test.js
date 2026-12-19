@@ -16,7 +16,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   prepare?.(root);
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
 
-  const world = { root, home, windows: [], quits: 0, exe, wsl: [], dialogs: [], login: [], menu: null };
+  const world = { root, home, focused: [], tabs: [], tabWindow: 0, windows: [], quits: 0, exe, wsl: [], dialogs: [], login: [], menu: null };
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   class Connection {
     async #run(action, result) {
@@ -53,12 +53,17 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
     dialog: { showMessageBox: async (options) => { world.dialogs.push(options); return { response: choose }; } }, nativeImage: { createFromBitmap: () => ({}) },
     powerMonitor: new EventEmitter(), ipcMain: { handle: (name, fn) => { (world.ipc ??= {})[name] = (...args) => fn({}, ...args); } },
     screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1536 } }) }) };
-  const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: () => true };
+  const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: (window) => { world.focused.push(window ?? "any"); return true; } };
+  const tabs = { selectTab: async (tty) => {
+    world.tabs.push(tty);
+    if (world.tabWindow instanceof Error) throw world.tabWindow;
+    return world.tabWindow;
+  } };
 
   const load = Module._load;
   const saved = { argv: process.argv, env: process.env.LOCALAPPDATA };
   const listeners = process.listeners("uncaughtException"), rejections = process.listeners("unhandledRejection");
-  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
+  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
   process.argv = ["electron", "app", ...argv];
   process.env.LOCALAPPDATA = home;
   delete require.cache[MAIN];
@@ -171,6 +176,43 @@ test("a question stays in the overlay while a game is in front", async (t) => {
   t.mock.timers.tick(500);
   assert.deepEqual(fs.readdirSync(path.join(w.root, "answers")), []);
   assert.equal(w.windows[0].sent.filter(([channel]) => channel === "chime").length, 1);
+});
+
+const started = (tty) => ({ kind: "start", session: "s1", cwd: "/w/p", tty });
+
+test("jumping shows the terminal at once and then the window that has the session's tab", async (t) => {
+  const w = await launch(t, { exe: "windowsterminal.exe" });
+  w.put("events/1.json", started(2));
+  t.mock.timers.tick(250);
+  w.tabWindow = 77;
+  const jump = w.ipc.jump("s1");
+  assert.deepEqual(w.focused, ["any"]);
+  await jump;
+  assert.deepEqual([w.tabs, w.focused], [[2], ["any", 77]]);
+});
+
+test("jumping does not pull back a user who has already moved on", async (t) => {
+  const w = await launch(t, { exe: "game.exe" });
+  w.put("events/1.json", started(2));
+  t.mock.timers.tick(250);
+  w.tabWindow = 77;
+  await w.ipc.jump("s1");
+  assert.deepEqual(w.focused, ["any"]);
+});
+
+test("jumping still shows the terminal when the tab is unknown, not found or cannot be reached", async (t) => {
+  const w = await launch(t, { exe: "windowsterminal.exe" });
+  w.put("events/1.json", started(null));
+  t.mock.timers.tick(250);
+  await w.ipc.jump("s1");
+  await w.ipc.jump("gone");
+  assert.deepEqual([w.tabs, w.focused], [[], ["any", "any"]]);
+  w.put("events/2.json", started(3));
+  t.mock.timers.tick(250);
+  await w.ipc.jump("s1");
+  w.tabWindow = new Error("PowerShell is gone");
+  await w.ipc.jump("s1");
+  assert.deepEqual([w.tabs, w.focused], [[3, 3], ["any", "any", "any", "any"]]);
 });
 
 const SETTINGS = (w) => path.join(w.home, "WinAiTools", "settings.json");

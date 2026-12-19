@@ -159,7 +159,7 @@ function revealHidden(text) {
     (char) => `⟨U+${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
 }
 
-function drawPermission({ card, level }) {
+function drawPermission({ card, level, session }) {
   const decide = [
     action("允许一次", () => send(card, "allow"), "main"),
     action("拒绝", () => send(card, "deny")),
@@ -169,11 +169,11 @@ function drawPermission({ card, level }) {
   return [
     el("div", { textContent: `想使用 ${card.tool}` }),
     el("pre", { className: "body", textContent: revealHidden(card.detail) }),
-    el("div", { className: "actions" }, ...decide, toTerminal(card), ...dismissal(level)),
+    el("div", { className: "actions" }, ...decide, toTerminal(card, session), ...dismissal(level)),
   ];
 }
 
-function drawQuestion({ card, level }) {
+function drawQuestion({ card, level, session }) {
   const chosen = new Map(card.questions.map(({ question }) => [question, new Set()]));
   const submit = action("提交", () => {
     const answers = {};
@@ -200,7 +200,7 @@ function drawQuestion({ card, level }) {
     return el("div", { className: "question" }, el("p", { textContent: multiSelect ? `${question}（可多选）` : question }), ...buttons);
   });
   return [el("div", { className: "body" }, ...blocks),
-    el("div", { className: "actions" }, submit, toTerminal(card), ...dismissal(level))];
+    el("div", { className: "actions" }, submit, toTerminal(card, session), ...dismissal(level))];
 }
 
 function drawReply({ card, level, session }) {
@@ -221,22 +221,22 @@ function drawReply({ card, level, session }) {
     }
   });
   return [el("div", { className: "body", textContent: card.text || "已完成" }), box,
-    el("div", { className: "actions" }, action("发送", reply, "main"), action("跳到终端", () => overlay.jump()), ...dismissal(level))];
+    el("div", { className: "actions" }, action("发送", reply, "main"), action("跳到终端", () => overlay.jump(session)), ...dismissal(level))];
 }
 
-function drawPlain({ text, level }) {
+function drawPlain({ text, level, session }) {
   return [el("div", { className: "body", textContent: text }),
-    el("div", { className: "actions" }, action("跳到终端", () => overlay.jump()), ...dismissal(level))];
+    el("div", { className: "actions" }, action("跳到终端", () => overlay.jump(session)), ...dismissal(level))];
 }
 
 function action(label, onclick, className = "") {
   return el("button", { textContent: label, onclick, className });
 }
 
-function toTerminal(card) {
+function toTerminal(card, session) {
   return action("去终端处理", () => {
     send(card, "release");
-    overlay.jump();
+    overlay.jump(session);
   });
 }
 

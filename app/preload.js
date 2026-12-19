@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld("overlay", {
   onChime: (callback) => ipcRenderer.on("chime", () => callback()),
   answer: (id, action, extra) => ipcRenderer.invoke("answer", id, action, extra),
   dismiss: (session) => ipcRenderer.invoke("dismiss", session),
-  jump: () => ipcRenderer.invoke("jump"),
+  jump: (session) => ipcRenderer.invoke("jump", session),
   setInteractive: (value) => ipcRenderer.invoke("setInteractive", value),
   setTyping: (value) => ipcRenderer.invoke("setTyping", value),
 });

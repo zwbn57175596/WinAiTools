@@ -21,3 +21,11 @@
 ## 其他
 
 - Electron 45 的 npm 包安装时不下载本体，装完要再运行一次 `node node_modules/electron/install.js`。
+
+## TAB_JUMP：通过（Windows Terminal 1.25.3131.0）
+
+- Ubuntu 的终端配置（`/usr/share/wsl/terminal-profile.json`）设了 `suppressApplicationTitle: true`，写 OSC 0 标题没有效果，标签页全叫 `Ubuntu-24.04`。
+- 进度序列 `OSC 9;4;1;<n>` 不受影响。UI Automation 里对应标签页下会出现 `HeaderProgressRing`，`RangeValue` 就是 `<n>`，约 0.2 秒后可见。
+- 从 Windows 上的 Node 对三个真实会话各跳一次，都选中了正确的标签页，每次约 0.75 秒，键盘焦点在 `TermControl`。
+- 对已经选中的标签页再调用 `Select()`，焦点会移到标签栏（`ListViewItem`），所以先看 `IsSelected`。
+- Windows 上的 `node.exe` 直接运行 `\\wsl.localhost` 里的脚本会卡住，要先复制到本地磁盘。
