@@ -1,0 +1,290 @@
+const { test, before, after, beforeEach, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { chromium } = require("playwright");
+
+const PAGE = pathToFileURL(path.join(__dirname, "../renderer/index.html")).href;
+let browser, page, errors;
+
+before(async () => { browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] }); });
+after(() => browser.close());
+beforeEach(async () => {
+  page = await browser.newPage({ viewport: { width: 440, height: 600 } });
+  errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await page.addInitScript(() => {
+    window.calls = [];
+    window.accept = true;
+    const log = (name) => (...args) => { window.calls.push([name, ...args]); return Promise.resolve(window.accept); };
+    window.overlay = {
+      onView: (cb) => (window.push = cb), onChime: (cb) => (window.chime = cb),
+      answer: log("answer"), dismiss: log("dismiss"), jump: log("jump"),
+      setInteractive: log("setInteractive"), setTyping: log("setTyping"),
+    };
+  });
+  await page.goto(PAGE);
+});
+afterEach(async () => { assert.deepEqual(errors, []); await page.close(); });
+
+const row = (extra = {}) => ({ session: "s1", project: "proj", label: "proj", level: "need", text: "要提交吗？", since: Date.now() - 42_000, card: null, ...extra });
+const view = (...rows) => {
+  const waiting = rows.filter((r) => r.level === "need");
+  return { pill: rows.map((r) => r.level), rows, needs: [],
+    banner: waiting[0] ? { session: waiting[0].session, project: waiting[0].label, text: waiting[0].text, since: waiting[0].since, more: waiting.length - 1 } : null };
+};
+const permission = (detail = "rm a", id = "permission-s1-1") => ({ id, type: "permission", tool: "Bash", detail, questions: [], text: "" });
+const reply = (text = "要提交吗？") => ({ id: "reply-s1-1", type: "reply", tool: "", detail: "", questions: [], text });
+const question = { id: "question-s1-1", type: "question", tool: "", detail: "", text: "", questions: [
+  { question: "选哪个？", header: "单选", multiSelect: false, options: [{ label: "A", description: "快" }, { label: "B" }] },
+  { question: "要哪些？", header: "多选", multiSelect: true, options: [{ label: "X" }, { label: "Y" }, { label: "Z" }] }] };
+
+const push = (v) => page.evaluate((data) => window.push(data), v);
+const calls = (name) => page.evaluate((n) => window.calls.filter((c) => c[0] === n).map((c) => c.slice(1)), name);
+const mode = () => page.evaluate(() => document.documentElement.dataset.mode);
+const button = (name) => page.getByRole("button", { name, exact: true });
+const until = async (check, want) => {
+  const end = Date.now() + 2000;
+  let got;
+  do { got = await check(); if (JSON.stringify(got) === JSON.stringify(want)) return; await page.waitForTimeout(20); } while (Date.now() < end);
+  assert.deepEqual(got, want);
+};
+async function open() {
+  await until(() => page.evaluate(() => document.getAnimations().length), 0); // it is still dropping in
+  await page.mouse.move(220, 10);
+  await until(mode, "open");
+}
+async function openCard(card, extra) {
+  await push(view(row({ card, ...extra })));
+  await open();
+  await page.getByRole("button", { name: /proj/ }).click();
+}
+
+test("nothing is shown without sessions", async () => {
+  await push(view());
+  assert.equal(await mode(), "hidden");
+  assert.equal(await page.locator("#shell").isVisible(), false);
+});
+
+test("idle shows only dots and nothing moves", async () => {
+  await push(view(row({ level: "busy" }), row({ session: "s2", level: "done" })));
+  assert.equal(await mode(), "pill");
+  assert.equal(await page.locator("#pill i").count(), 2);
+  const box = await page.locator("#shell").boundingBox();
+  assert.ok(box.width <= 160 && box.height <= 26, JSON.stringify(box));
+  assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+});
+
+test("twenty sessions still fit in the pill", async () => {
+  await push(view(...Array.from({ length: 20 }, (_, i) => row({ session: `s${i}`, level: "busy" }))));
+  assert.ok((await page.locator("#shell").boundingBox()).width <= 160);
+  assert.match(await page.locator("#pill").innerText(), /\+\d+/);
+});
+
+test("an alert shows who, what, how long and how many more", async () => {
+  await push(view(row(), row({ session: "s2", label: "two" })));
+  assert.equal(await mode(), "banner");
+  const text = await page.locator("#banner").innerText();
+  for (const part of ["proj", "要提交吗？", "0:42", "还有 1 个"]) assert.ok(text.includes(part), `${part} in ${text}`);
+});
+
+test("the alert animation ends by itself", async () => {
+  await push(view(row()));
+  await until(() => page.evaluate(() => document.getAnimations().length), 0);
+});
+
+test("reduced motion means no movement at all", async () => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await push(view(row()));
+  assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+});
+
+test("passing over it quickly does not open it", async () => {
+  await push(view(row()));
+  await page.mouse.move(220, 10);
+  await page.waitForTimeout(150);
+  await page.mouse.move(220, 500);
+  await page.waitForTimeout(400);
+  assert.equal(await mode(), "banner");
+  assert.deepEqual(await calls("setInteractive"), []);
+});
+
+test("hovering opens the list, leaving closes it and lets clicks through again", async () => {
+  await push(view(row(), row({ session: "s2", label: "two", level: "busy", text: "Run tests" })));
+  await open();
+  assert.deepEqual(await calls("setInteractive"), [[true]]);
+  assert.match(await page.locator("#list").innerText(), /proj[\s\S]*two[\s\S]*Run tests/);
+  await page.mouse.move(220, 590);
+  await until(() => calls("setInteractive"), [[true], [false]]);
+  await until(mode, "banner");
+});
+
+test("a click survives an update between press and release", async () => {
+  await push(view(row({ card: permission() })));
+  await open();
+  await page.getByRole("button", { name: /proj/ }).hover();
+  await page.mouse.down();
+  await push(view(row({ card: permission() }), row({ session: "s2", label: "new" })));
+  await page.mouse.up();
+  assert.equal(await page.locator("#detail pre").count(), 1);
+});
+
+test("a row that stays opens what the session needs now", async () => {
+  await push(view(row({ level: "busy", text: "old" })));
+  await open();
+  await push(view(row({ card: permission("rm new") })));
+  await page.getByRole("button", { name: /proj/ }).click();
+  assert.equal(await page.locator("#detail pre").textContent(), "rm new");
+});
+
+test("permission: the full command is shown as plain text and can be allowed", async () => {
+  const detail = "<img src=x onerror=alert(1)>\nrm b";
+  await openCard(permission(detail));
+  assert.equal(await page.locator("#detail pre").textContent(), detail);
+  assert.equal(await page.locator("img").count(), 0);
+  await button("允许一次").click();
+  assert.deepEqual(await calls("answer"), [["permission-s1-1", "allow", {}]]);
+});
+
+test("permission: buttons ignore clicks for the first half second", async () => {
+  await openCard(permission());
+  assert.equal(await button("允许一次").isDisabled(), true);
+  await button("拒绝").click();
+  assert.deepEqual(await calls("answer"), [["permission-s1-1", "deny", {}]]);
+});
+
+test("permission: the guard applies again when the next card takes its place", async () => {
+  await openCard(permission());
+  await until(() => button("允许一次").isEnabled(), true);
+  await push(view(row({ card: permission("rm -rf b", "permission-s1-2") })));
+  assert.equal(await button("允许一次").count(), 0);
+  await page.getByRole("button", { name: /proj/ }).click();
+  assert.equal(await page.locator("#detail pre").textContent(), "rm -rf b");
+  assert.equal(await button("允许一次").isDisabled(), true);
+});
+
+test("going to the terminal releases the request and jumps", async () => {
+  await openCard(permission());
+  await button("去终端处理").click();
+  assert.deepEqual([await calls("answer"), await calls("jump")], [[["permission-s1-1", "release", {}]], [[]]]);
+});
+
+test("a huge one-line command keeps the panel in place and can be scrolled to its end", async () => {
+  await openCard(permission("x".repeat(5000) + "END"));
+  const box = await page.locator("#shell").boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 440 && box.y + box.height <= 600, JSON.stringify(box));
+  const reach = await page.locator("#detail pre").evaluate((pre) => {
+    pre.scrollTop = pre.scrollHeight;
+    const range = document.createRange();
+    range.setStart(pre.firstChild, 5000); range.setEnd(pre.firstChild, 5003);
+    const end = range.getBoundingClientRect(), frame = pre.getBoundingClientRect();
+    return end.bottom <= frame.bottom + 1 && end.right <= frame.right + 1;
+  });
+  assert.equal(reach, true);
+  assert.equal(await button("允许一次").isVisible(), true);
+});
+
+test("questions: submit only when every question has an answer", async () => {
+  await openCard(question);
+  assert.equal(await button("提交").isDisabled(), true);
+  await page.getByRole("radio", { name: /A/ }).click();
+  await page.getByRole("radio", { name: /B/ }).click();
+  assert.equal(await button("提交").isDisabled(), true);
+  for (const name of ["Z", "X", "Y"]) await page.getByRole("checkbox", { name }).click();
+  await page.getByRole("checkbox", { name: "Y" }).click();
+  await button("提交").click();
+  assert.deepEqual(await calls("answer"), [["question-s1-1", "answer", { answers: { "选哪个？": ["B"], "要哪些？": ["X", "Z"] } }]]);
+});
+
+test("many long questions stay inside the window with the buttons reachable", async () => {
+  const many = { ...question, questions: Array.from({ length: 4 }, (_, i) => ({ question: `问题 ${i}`, options:
+    Array.from({ length: 4 }, (_, j) => ({ label: `选项 ${j}`, description: "很长的说明".repeat(12) })) })) };
+  await openCard(many);
+  const box = await button("提交").boundingBox();
+  assert.ok(box.y + box.height <= 600, JSON.stringify(box));
+});
+
+test("reply: Enter sends, Shift+Enter breaks the line", async () => {
+  await openCard(reply());
+  await page.getByRole("textbox").click();
+  assert.deepEqual(await calls("setTyping"), [[true]]);
+  await page.keyboard.type("好");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("继续");
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await calls("answer"), [["reply-s1-1", "reply", { text: "好\n继续" }]]);
+  await until(() => calls("setTyping"), [[true], [false]]);
+});
+
+test("reply: Enter while choosing Chinese characters does not send", async () => {
+  await openCard(reply());
+  await page.getByRole("textbox").click();
+  await page.keyboard.type("ni");
+  await page.getByRole("textbox").evaluate((box) =>
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })));
+  assert.deepEqual(await calls("answer"), []);
+});
+
+test("reply: nothing is sent for blank text", async () => {
+  await openCard(reply());
+  await page.getByRole("textbox").click();
+  await page.keyboard.type("   ");
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await calls("answer"), []);
+});
+
+test("reply: Escape gives the keyboard back and keeps the draft", async () => {
+  await openCard(reply());
+  await page.getByRole("textbox").click();
+  await page.keyboard.type("草稿");
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await calls("setTyping"), [[true], [false]]);
+  assert.equal(await page.getByRole("textbox").inputValue(), "草稿");
+});
+
+test("typing survives updates and leaving with the mouse", async () => {
+  await openCard(reply());
+  await page.getByRole("textbox").click();
+  await page.keyboard.type("写到一半");
+  await push(view(row({ session: "s0", label: "new", card: permission("rm z", "permission-s0-1") }), row({ card: reply() })));
+  await page.mouse.move(220, 590);
+  await page.waitForTimeout(600);
+  assert.equal(await mode(), "open");
+  await page.keyboard.type("了");
+  assert.equal(await page.getByRole("textbox").inputValue(), "写到一半了");
+});
+
+test("when the card is gone the list comes back and the keyboard is released", async () => {
+  await openCard(reply());
+  await page.getByRole("textbox").click();
+  await push(view(row({ level: "busy", text: "x" })));
+  assert.equal(await page.getByRole("textbox").count(), 0);
+  assert.equal(await page.locator("#list").isVisible(), true);
+  assert.deepEqual(await calls("setTyping"), [[true], [false]]);
+});
+
+test("an answer nobody waits for any more is reported", async () => {
+  await openCard(permission());
+  await page.evaluate(() => (window.accept = false));
+  await button("允许一次").click();
+  await page.getByText("这个请求已经失效").waitFor({ timeout: 1000 });
+});
+
+test("an alert without a card offers the terminal and dismissing", async () => {
+  await openCard(null, { text: "计划写好了，等你确认" });
+  await button("跳到终端").click();
+  await button("知道了").click();
+  assert.deepEqual([await calls("jump"), await calls("dismiss")], [[[]], [["s1"]]]);
+});
+
+test("a finished session can be answered but has nothing to dismiss", async () => {
+  await openCard(reply("全部通过。"), { level: "done", text: "全部通过。" });
+  assert.equal(await page.getByRole("textbox").isVisible(), true);
+  assert.equal(await button("知道了").count(), 0);
+});
+
+test("the chime plays without errors", async () => {
+  await page.evaluate(() => window.chime());
+  await page.waitForTimeout(50);
+});

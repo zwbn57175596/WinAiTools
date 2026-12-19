@@ -1,0 +1,306 @@
+"use strict";
+// Draws what the main process sends and reports what the user does. Text from sessions only
+// ever goes through textContent.
+
+const OPEN_AFTER = 300;
+const CLOSE_AFTER = 400;
+const CLICK_GUARD = 500; // a card that just appeared must not catch a click meant for something else
+const PILL_DOTS = 8;
+
+const root = document.documentElement;
+const $ = (id) => document.getElementById(id);
+const shell = $("shell");
+
+let view = { pill: [], banner: null, rows: [] };
+let opened = false;
+let selected = null; // { session, cardId, level }
+let typing = false;
+let interactive = false;
+let openTimer = null;
+let closeTimer = null;
+let lastAlert = "";
+const drafts = new Map(); // session → unsent text
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function elapsed(since) {
+  const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  const pad = (n) => String(n).padStart(2, "0");
+  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+
+function clock(since) {
+  const node = el("time", { textContent: elapsed(since) });
+  node.dataset.since = since;
+  return node;
+}
+
+// --- drawing
+
+function render() {
+  const current = selected && view.rows.find((row) => row.session === selected.session);
+  if (selected && (!current || (current.card?.id ?? null) !== selected.cardId || (!selected.cardId && current.level !== selected.level))) {
+    stopTyping();
+    selected = null;
+  }
+  if (!view.rows.length) close();
+
+  root.dataset.mode = opened ? "open" : view.banner ? "banner" : view.rows.length ? "pill" : "hidden";
+  root.toggleAttribute("data-waiting", Boolean(view.banner));
+  root.toggleAttribute("data-detail", Boolean(selected));
+
+  drawPill();
+  drawBanner();
+  drawList();
+  if (!selected) $("detail").replaceChildren();
+}
+
+function drawPill() {
+  const shown = view.pill.length > PILL_DOTS ? view.pill.slice(0, PILL_DOTS - 1) : view.pill;
+  const rest = view.pill.length - shown.length;
+  $("pill").replaceChildren(...shown.map((level) => el("i", { className: level })), ...(rest ? [`+${rest}`] : []));
+}
+
+function drawBanner() {
+  const { banner } = view;
+  if (!banner) {
+    lastAlert = "";
+    return $("banner").replaceChildren();
+  }
+  $("banner").replaceChildren(
+    el("i", { className: "need" }),
+    el("span", { className: "who", textContent: banner.project }),
+    el("span", { className: "what", textContent: banner.text }),
+    ...(banner.more ? [el("span", { className: "more", textContent: `还有 ${banner.more} 个` })] : []),
+    clock(banner.since),
+  );
+  const alert = `${banner.session} ${banner.since}`;
+  if (alert !== lastAlert && !opened) {
+    shell.classList.remove("arrive");
+    void shell.offsetWidth; // restart the animation
+    shell.classList.add("arrive");
+  }
+  lastAlert = alert;
+}
+
+function drawList() {
+  // Rows keep their element across updates: a click is lost when its target is replaced halfway.
+  const list = $("list");
+  const old = new Map([...list.children].map((node) => [node.dataset.session, node]));
+  const rows = view.rows.map((row) => {
+    const node = old.get(row.session) ?? el("button");
+    node.dataset.session = row.session;
+    node.className = `row ${row.level}`;
+    node.onclick = () => select(row);
+    node.replaceChildren(
+      el("i", { className: row.level }),
+      el("span", { textContent: row.label }),
+      el("span", { className: "what", textContent: row.text }),
+      clock(row.since));
+    return node;
+  });
+  for (const node of [...list.children]) if (!rows.includes(node)) node.remove();
+  rows.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null); });
+}
+
+function select(row) {
+  selected = { session: row.session, cardId: row.card?.id ?? null, level: row.level };
+  const draw = { permission: drawPermission, question: drawQuestion, reply: drawReply }[row.card?.type] ?? drawPlain;
+  $("detail").replaceChildren(
+    el("div", { className: "head" },
+      el("button", { className: "back", textContent: "‹ 列表", onclick: deselect }),
+      el("strong", { textContent: row.label }),
+      clock(row.since)),
+    ...draw(row),
+  );
+  render();
+}
+
+function deselect() {
+  stopTyping();
+  selected = null;
+  render();
+}
+
+function drawPermission({ card, level }) {
+  const decide = [
+    action("允许一次", () => send(card, "allow"), "main"),
+    action("拒绝", () => send(card, "deny")),
+  ];
+  for (const button of decide) button.disabled = true;
+  setTimeout(() => { for (const button of decide) button.disabled = false; }, CLICK_GUARD);
+  return [
+    el("div", { textContent: `想使用 ${card.tool}` }),
+    el("pre", { className: "body", textContent: card.detail }),
+    el("div", { className: "actions" }, ...decide, toTerminal(card), ...dismissal(level)),
+  ];
+}
+
+function drawQuestion({ card, level }) {
+  const chosen = new Map(card.questions.map(({ question }) => [question, new Set()]));
+  const submit = action("提交", () => {
+    const answers = {};
+    for (const { question, options } of card.questions) {
+      answers[question] = options.map((option) => option.label).filter((label) => chosen.get(question).has(label));
+    }
+    send(card, "answer", { answers });
+  }, "main");
+  submit.disabled = true;
+
+  const blocks = card.questions.map(({ question, options, multiSelect }) => {
+    const set = chosen.get(question);
+    const buttons = options.map(({ label, description }) => {
+      const button = el("button", { className: "option", onclick: () => {
+        if (multiSelect) set.has(label) ? set.delete(label) : set.add(label);
+        else { set.clear(); set.add(label); }
+        buttons.forEach((other, i) => other.setAttribute("aria-checked", set.has(options[i].label)));
+        submit.disabled = [...chosen.values()].some((labels) => !labels.size);
+      } }, label, ...(description ? [el("small", { textContent: description })] : []));
+      button.setAttribute("role", multiSelect ? "checkbox" : "radio");
+      button.setAttribute("aria-checked", "false");
+      return button;
+    });
+    return el("div", { className: "question" }, el("p", { textContent: multiSelect ? `${question}（可多选）` : question }), ...buttons);
+  });
+  return [el("div", { className: "body" }, ...blocks),
+    el("div", { className: "actions" }, submit, toTerminal(card), ...dismissal(level))];
+}
+
+function drawReply({ card, level, session }) {
+  const box = el("textarea", { placeholder: "回复（Enter 发送，Shift+Enter 换行）", value: drafts.get(session) ?? "" });
+  const reply = () => {
+    const text = box.value.trim();
+    if (text) send(card, "reply", { text }).then((sent) => sent && drafts.delete(session));
+  };
+  box.addEventListener("pointerdown", startTyping);
+  box.addEventListener("blur", stopTyping);
+  box.addEventListener("input", () => drafts.set(session, box.value));
+  box.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") box.blur();
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      reply();
+    }
+  });
+  return [el("div", { className: "body", textContent: card.text || "已完成" }), box,
+    el("div", { className: "actions" }, action("发送", reply, "main"), action("跳到终端", () => overlay.jump()), ...dismissal(level))];
+}
+
+function drawPlain({ text, level }) {
+  return [el("div", { className: "body", textContent: text }),
+    el("div", { className: "actions" }, action("跳到终端", () => overlay.jump()), ...dismissal(level))];
+}
+
+function action(label, onclick, className = "") {
+  return el("button", { textContent: label, onclick, className });
+}
+
+function toTerminal(card) {
+  return action("去终端处理", () => {
+    send(card, "release");
+    overlay.jump();
+  });
+}
+
+function dismissal(level) {
+  return level === "need" ? [action("知道了", () => overlay.dismiss(selected.session))] : [];
+}
+
+async function send(card, kind, extra = {}) {
+  const sent = await overlay.answer(card.id, kind, extra);
+  if (sent) stopTyping();
+  else if (!document.querySelector(".notice")) {
+    $("detail").append(el("div", { className: "notice", textContent: "这个请求已经失效，请到终端里处理。" }));
+  }
+  return sent;
+}
+
+// --- keyboard: borrowed only while the user types
+
+function startTyping() {
+  if (typing) return;
+  typing = true;
+  overlay.setTyping(true);
+}
+
+function stopTyping() {
+  if (!typing) return;
+  typing = false;
+  document.activeElement?.blur();
+  overlay.setTyping(false);
+}
+
+// --- mouse: clicks go to whatever is underneath, except on the opened panel
+
+function setInteractive(value) {
+  if (interactive === value) return;
+  interactive = value;
+  overlay.setInteractive(value);
+}
+
+function close() {
+  opened = false;
+  selected = null;
+  setInteractive(false);
+}
+
+function pointerAt(inside) {
+  if (opened) setInteractive(inside);
+  if (inside) {
+    clearTimeout(closeTimer);
+    closeTimer = null;
+    if (!opened) openTimer ??= setTimeout(() => {
+      openTimer = null;
+      opened = true;
+      shell.classList.remove("arrive");
+      setInteractive(true);
+      render();
+    }, OPEN_AFTER);
+    return;
+  }
+  clearTimeout(openTimer);
+  openTimer = null;
+  if (opened) closeTimer ??= setTimeout(() => {
+    closeTimer = null;
+    if (typing) return;
+    close();
+    render();
+  }, CLOSE_AFTER);
+}
+
+document.addEventListener("mousemove", (event) => pointerAt(shell.contains(event.target)));
+document.addEventListener("mouseleave", () => pointerAt(false));
+
+// --- sound
+
+let audio = null;
+function chime() {
+  audio ??= new AudioContext();
+  const start = audio.currentTime;
+  [[880, 0], [1318.5, 0.14]].forEach(([frequency, delay]) => {
+    const tone = audio.createOscillator();
+    const volume = audio.createGain();
+    tone.type = "triangle";
+    tone.frequency.value = frequency;
+    volume.gain.setValueAtTime(0.0001, start + delay);
+    volume.gain.exponentialRampToValueAtTime(0.3, start + delay + 0.02);
+    volume.gain.exponentialRampToValueAtTime(0.0001, start + delay + 0.4);
+    tone.connect(volume).connect(audio.destination);
+    tone.start(start + delay);
+    tone.stop(start + delay + 0.42);
+  });
+}
+
+setInterval(() => {
+  if (root.dataset.mode === "pill" || root.dataset.mode === "hidden") return;
+  for (const node of document.querySelectorAll("time")) node.textContent = elapsed(Number(node.dataset.since));
+}, 1000);
+
+overlay.onView((next) => { view = next; render(); });
+overlay.onChime(chime);
