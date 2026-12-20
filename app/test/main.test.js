@@ -16,7 +16,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   prepare?.(root);
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
 
-  const world = { root, home, focused: [], focusable: true, tabs: [], tabWindow: 0, windows: [], quits: 0, exe, wsl: [], dialogs: [], login: [], menu: null };
+  const world = { root, home, focused: [], focusable: true, tabs: [], tabWindow: 0, windows: [], switches: {}, quits: 0, exe, wsl: [], dialogs: [], login: [], menu: null };
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   class Connection {
     async #run(action, result) {
@@ -45,7 +45,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
     isVisible() { return this.calls.findLast(([name]) => name === "showInactive" || name === "hide")?.[0] === "showInactive"; }
   }
   const app = Object.assign(new EventEmitter(), {
-    setPath() {}, getAppPath: () => "C:\\app", commandLine: { appendSwitch() {} }, quit: () => { world.quits++; },
+    setPath() {}, getAppPath: () => "C:\\app", commandLine: { appendSwitch: (name, value) => { world.switches[name] = value; } }, quit: () => { world.quits++; },
     requestSingleInstanceLock: () => lock, whenReady: () => Promise.resolve(), getLoginItemSettings: () => ({}), setLoginItemSettings: (item) => world.login.push(item.openAtLogin),
     getVersion: () => version, isPackaged: true });
   const electron = { app, BrowserWindow, Menu: { buildFromTemplate: (items) => items },
@@ -191,6 +191,11 @@ test("the window is shown once and never hidden, or it would stop taking clicks"
   t.mock.timers.tick(250);
   assert.deepEqual(w.windows[0].sent.filter(([channel]) => channel === "view").map(([, view]) => view.rows.length), [0, 1, 0, 1]);
   assert.deepEqual(shown(), ["showInactive"]);
+});
+
+test("Chromium does not watch whether the window can be seen, or it would stop taking clicks once the screen was off", async (t) => {
+  const w = await launch(t);
+  assert.ok((w.switches["disable-features"] ?? "").split(",").includes("CalculateNativeWinOcclusion"));
 });
 
 const started = (tty) => ({ kind: "start", session: "s1", cwd: "/w/p", tty });

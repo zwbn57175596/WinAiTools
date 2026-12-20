@@ -23,6 +23,9 @@ const uninstalling = process.argv.includes("--uninstall"); // run by the uninsta
 const stopping = uninstalling || process.argv.includes("--stop");
 app.setPath("userData", path.join(HOME, "profile"));
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+// When the screen goes off, Chromium hides the inner window that receives clicks. Because backgroundThrottling
+// is off, it never shows that one again, and the overlay would ignore every click from then on.
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 
 const store = new Store();
 const chime = new Chime();

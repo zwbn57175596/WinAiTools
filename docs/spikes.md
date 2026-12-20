@@ -36,3 +36,5 @@
 - UI Automation 在按钮位置取到的是外层的 `View`，不是按钮，可以用来判断。
 - 用真实鼠标对比过：从不 `hide()` 时，"启动后才有会话"和"会话全部结束后又有新会话"都能点；只避免启动时的 `hide()`，后一种仍点不动。
 - 结论：窗口显示后不再隐藏。没有会话时页面是空的，全透明，鼠标直接穿过。
+- 关屏或待机也会触发（用户在 0.3.2 上遇到）：Chromium 的窗口遮挡检测在关屏时把接收点击的子窗口 `Chrome_RenderWidgetHostHWND` 藏起来，而 `backgroundThrottling: false` 时亮屏后不再显示它，和 `hide()` 是同一个原因。用 `IsWindowVisible` 看这个子窗口就能判断，不用动鼠标。
+- 给自己的窗口发 `WM_POWERBROADCAST`（`GUID_SESSION_DISPLAY_STATUS`，先 0 后 1）可以模拟关屏再亮屏。加上 `--disable-features=CalculateNativeWinOcclusion` 后，子窗口一直可见。
