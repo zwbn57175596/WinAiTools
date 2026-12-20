@@ -20,7 +20,8 @@ beforeEach(async () => {
     const log = (name) => (...args) => { window.calls.push([name, ...args]); return Promise.resolve(window.accept); };
     window.overlay = {
       onView: (cb) => (window.push = cb), onChime: (cb) => (window.chime = cb),
-      answer: log("answer"), dismiss: log("dismiss"), jump: log("jump"),
+      answer: log("answer"), dismiss: log("dismiss"),
+      jump: (...args) => { window.calls.push(["jump", ...args]); return Promise.resolve(window.jumpResult ?? ""); },
       setInteractive: log("setInteractive"), setTyping: log("setTyping"),
     };
   });
@@ -398,4 +399,48 @@ test("auto-hide: no sessions means no line, and switching it off brings the pill
   assert.equal(await mode(), "pill");
   await push(hiding());
   assert.equal(await page.locator("#shell").isVisible(), false);
+});
+
+test("a session in the list can be jumped to without opening it", async () => {
+  await push(view(row({ card: permission() }), row({ session: "s2", label: "other", level: "done" })));
+  await open();
+  await page.locator('[data-session="s2"]').getByRole("button", { name: "跳转", exact: true }).click();
+  assert.deepEqual([await calls("jump"), await calls("answer")], [[["s2"]], []]);
+  assert.equal(await page.locator("#detail").isVisible(), false);
+  assert.equal(await page.locator("#problem").isVisible(), false);
+});
+
+test("jumping from the list to a session that waits decides nothing", async () => {
+  await push(view(row({ card: permission() })));
+  await open();
+  await button("跳转").click();
+  assert.deepEqual([await calls("jump"), await calls("answer"), await calls("dismiss")], [[["s1"]], [], []]);
+});
+
+test("an update between pressing and releasing does not lose the jump", async () => {
+  await push(view(row({ level: "busy", text: "a" })));
+  await open();
+  await button("跳转").hover();
+  await page.mouse.down();
+  await push(view(row({ level: "busy", text: "b" })));
+  await page.mouse.up();
+  assert.deepEqual(await calls("jump"), [["s1"]]);
+});
+
+test("a jump that fails says why, until the next one", async () => {
+  await push(view(row({ level: "done" })));
+  await open();
+  await page.evaluate(() => (window.jumpResult = "没有找到标签页"));
+  await button("跳转").click();
+  await page.locator("#problem", { hasText: "没有找到标签页" }).waitFor({ timeout: 1000 });
+  await page.evaluate(() => (window.jumpResult = ""));
+  await button("跳转").click();
+  await page.locator("#problem").waitFor({ state: "hidden", timeout: 1000 });
+});
+
+test("a jump that fails from the details says why there too", async () => {
+  await openCard(null, { text: "等你确认" });
+  await page.evaluate(() => (window.jumpResult = "没有找到标签页"));
+  await button("跳到终端").click();
+  await page.locator("#problem", { hasText: "没有找到标签页" }).waitFor({ timeout: 1000 });
 });

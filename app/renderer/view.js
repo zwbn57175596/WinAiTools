@@ -23,6 +23,7 @@ let interactive = false;
 let openTimer = null;
 let closeTimer = null;
 let lastAlert = "";
+let problem = ""; // why the last jump did not arrive
 let sliding = []; // animations in and out of the screen edge
 const drafts = new Map(); // session → unsent text
 
@@ -66,6 +67,7 @@ function render() {
   drawBanner();
   drawList();
   if (!selected) $("detail").replaceChildren();
+  drawProblem();
 }
 
 function setMode(mode) {
@@ -119,11 +121,14 @@ function drawList() {
   const list = $("list");
   const old = new Map([...list.children].map((node) => [node.dataset.session, node]));
   const rows = view.rows.map((row) => {
-    const node = old.get(row.session) ?? el("button");
+    const node = old.get(row.session) ?? el("div", {},
+      el("button", { className: "open" }),
+      el("button", { className: "go", textContent: "跳转", onclick: () => jump(row.session) }));
     node.dataset.session = row.session;
     node.className = `row ${row.level}`;
-    node.onclick = () => select(row);
-    node.replaceChildren(
+    const [open] = node.children;
+    open.onclick = () => select(row);
+    open.replaceChildren(
       el("i", { className: row.level }),
       el("span", { textContent: row.label }),
       el("span", { className: "what", textContent: row.text }),
@@ -145,6 +150,17 @@ function select(row) {
     ...draw(row),
   );
   render();
+}
+
+async function jump(session) {
+  problem = "";
+  drawProblem();
+  problem = await overlay.jump(session);
+  drawProblem();
+}
+
+function drawProblem() {
+  $("problem").textContent = opened ? problem : "";
 }
 
 function deselect() {
@@ -221,12 +237,12 @@ function drawReply({ card, level, session }) {
     }
   });
   return [el("div", { className: "body", textContent: card.text || "已完成" }), box,
-    el("div", { className: "actions" }, action("发送", reply, "main"), action("跳到终端", () => overlay.jump(session)), ...dismissal(level))];
+    el("div", { className: "actions" }, action("发送", reply, "main"), action("跳到终端", () => jump(session)), ...dismissal(level))];
 }
 
 function drawPlain({ text, level, session }) {
   return [el("div", { className: "body", textContent: text }),
-    el("div", { className: "actions" }, action("跳到终端", () => overlay.jump(session)), ...dismissal(level))];
+    el("div", { className: "actions" }, action("跳到终端", () => jump(session)), ...dismissal(level))];
 }
 
 function action(label, onclick, className = "") {
@@ -236,7 +252,7 @@ function action(label, onclick, className = "") {
 function toTerminal(card, session) {
   return action("去终端处理", () => {
     send(card, "release");
-    overlay.jump(session);
+    jump(session);
   });
 }
 
@@ -279,6 +295,7 @@ function setInteractive(value) {
 
 function close() {
   opened = false;
+  problem = "";
   selected = null;
   setInteractive(false);
 }

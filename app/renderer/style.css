@@ -51,11 +51,14 @@ time { flex: none; font-family: var(--mono); color: var(--dim); }
 #banner time { color: var(--busy); }
 
 #list { overflow-y: auto; padding-bottom: 6px; }
-.row {
+.row { display: flex; align-items: center; border-top: 1px solid #ff2bd633; }
+.row .open {
   display: grid; grid-template-columns: 8px minmax(0, 130px) minmax(0, 1fr) auto; gap: 10px; align-items: center;
-  width: 100%; padding: 8px 14px; text-align: left; white-space: nowrap; border-top: 1px solid #ff2bd633; cursor: pointer;
+  flex: 1; min-width: 0; padding: 8px 10px 8px 14px; text-align: left; white-space: nowrap; cursor: pointer;
 }
-.row > * { pointer-events: none; }
+.row .open > * { pointer-events: none; }
+.row .go { flex: none; margin-right: 14px; padding: 1px 8px; border: 1px solid #17e9ff66; color: var(--busy); font-size: 12px; cursor: pointer; }
+.row .go:hover { background: var(--busy); color: #0d0718; }
 .row span { overflow: hidden; text-overflow: ellipsis; }
 .row .what { color: var(--dim); }
 .row.need .what { color: var(--need-text); }
@@ -84,6 +87,8 @@ textarea:focus { outline: none; border-color: var(--need); }
 .actions button:disabled { opacity: .4; cursor: default; }
 button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .notice { flex: none; color: var(--need-text); }
+#problem { flex: none; padding: 4px 14px 12px; color: var(--need-text); }
+#problem:empty { display: none; }
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: #17e9ff55; }
 

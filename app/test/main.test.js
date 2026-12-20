@@ -16,7 +16,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   prepare?.(root);
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
 
-  const world = { root, home, focused: [], tabs: [], tabWindow: 0, windows: [], quits: 0, exe, wsl: [], dialogs: [], login: [], menu: null };
+  const world = { root, home, focused: [], focusable: true, tabs: [], tabWindow: 0, windows: [], quits: 0, exe, wsl: [], dialogs: [], login: [], menu: null };
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   class Connection {
     async #run(action, result) {
@@ -42,7 +42,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
       return new Proxy(this, { get: (target, key) => key in target ? target[key] : (...args) => target.calls.push([key, ...args]) });
     }
     isDestroyed() { return this.gone; }
-    isVisible() { return true; }
+    isVisible() { return this.calls.findLast(([name]) => name === "showInactive" || name === "hide")?.[0] === "showInactive"; }
   }
   const app = Object.assign(new EventEmitter(), {
     setPath() {}, getAppPath: () => "C:\\app", commandLine: { appendSwitch() {} }, quit: () => { world.quits++; },
@@ -53,7 +53,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
     dialog: { showMessageBox: async (options) => { world.dialogs.push(options); return { response: choose }; } }, nativeImage: { createFromBitmap: () => ({}) },
     powerMonitor: new EventEmitter(), ipcMain: { handle: (name, fn) => { (world.ipc ??= {})[name] = (...args) => fn({}, ...args); } },
     screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1536 } }) }) };
-  const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: (window) => { world.focused.push(window ?? "any"); return true; } };
+  const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: (window) => { world.focused.push(window ?? "any"); return world.focusable; } };
   const tabs = { selectTab: async (tty) => {
     world.tabs.push(tty);
     if (world.tabWindow instanceof Error) throw world.tabWindow;
@@ -178,6 +178,21 @@ test("a question stays in the overlay while a game is in front", async (t) => {
   assert.equal(w.windows[0].sent.filter(([channel]) => channel === "chime").length, 1);
 });
 
+test("the window is shown once and never hidden, or it would stop taking clicks", async (t) => {
+  const w = await launch(t);
+  const shown = () => w.windows[0].calls.map(([name]) => name).filter((name) => ["showInactive", "show", "hide"].includes(name));
+  t.mock.timers.tick(500);
+  assert.deepEqual(shown(), ["showInactive"]);
+  w.put("events/1.json", { kind: "start", session: "s1", cwd: "/w/p" });
+  t.mock.timers.tick(250);
+  w.put("events/2.json", { kind: "end", session: "s1", cwd: "/w/p" });
+  t.mock.timers.tick(250);
+  w.put("events/3.json", { kind: "start", session: "s2", cwd: "/w/p" });
+  t.mock.timers.tick(250);
+  assert.deepEqual(w.windows[0].sent.filter(([channel]) => channel === "view").map(([, view]) => view.rows.length), [0, 1, 0, 1]);
+  assert.deepEqual(shown(), ["showInactive"]);
+});
+
 const started = (tty) => ({ kind: "start", session: "s1", cwd: "/w/p", tty });
 
 test("jumping shows the terminal at once and then the window that has the session's tab", async (t) => {
@@ -213,6 +228,33 @@ test("jumping still shows the terminal when the tab is unknown, not found or can
   w.tabWindow = new Error("PowerShell is gone");
   await w.ipc.jump("s1");
   assert.deepEqual([w.tabs, w.focused], [[3, 3], ["any", "any", "any", "any"]]);
+});
+
+test("a jump reports what went wrong and logs it", async (t) => {
+  const w = await launch(t, { exe: "windowsterminal.exe" });
+  const logged = () => fs.readFileSync(path.join(w.home, "WinAiTools", "overlay.log"), "utf8");
+  w.put("events/1.json", started(null));
+  t.mock.timers.tick(250);
+  assert.match(await w.ipc.jump("s1"), /不知道/);
+  w.put("events/2.json", started(3));
+  t.mock.timers.tick(250);
+  assert.match(await w.ipc.jump("s1"), /没有找到/);
+  assert.match(logged(), /TAB_NOT_FOUND/);
+  w.tabWindow = new Error("PowerShell is gone");
+  assert.match(await w.ipc.jump("s1"), /出错/);
+  w.tabWindow = 77;
+  assert.equal(await w.ipc.jump("s1"), "");
+});
+
+test("a jump reports a terminal that Windows keeps in the background", async (t) => {
+  const w = await launch(t, { exe: "game.exe" });
+  w.put("events/1.json", started(2));
+  t.mock.timers.tick(250);
+  w.tabWindow = 77;
+  w.focusable = false;
+  assert.match(await w.ipc.jump("s1"), /前面/);
+  assert.deepEqual(w.tabs, [2]); // the tab is right once the user gets there
+  assert.match(fs.readFileSync(path.join(w.home, "WinAiTools", "overlay.log"), "utf8"), /TERMINAL_NOT_IN_FRONT/);
 });
 
 const SETTINGS = (w) => path.join(w.home, "WinAiTools", "settings.json");

@@ -53,6 +53,8 @@ function log(error) {
   }
 }
 
+const failure = (code) => Object.assign(new Error(), { code });
+
 function createWindow() {
   window = new BrowserWindow({
     ...SIZE, show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false,
@@ -130,8 +132,9 @@ function update(now = Date.now()) {
     const alerted = JSON.parse(sent || '{"needs":[]}').needs.map((need) => need.key);
     window.webContents.send("view", view);
     sent = json;
-    if (!view.rows.length) window.hide();
-    else if (!window.isVisible()) window.showInactive();
+    // Never hidden again, not even without sessions: after hide() Electron no longer passes clicks to the page.
+    // An empty page is transparent and lets the mouse through.
+    if (!window.isVisible()) window.showInactive();
     if (needs.some((need) => !alerted.includes(need.key))) window.moveTop();
   }
   if (ring) window.webContents.send("chime");
@@ -148,15 +151,23 @@ const handlers = {
     store.dismiss(session, Date.now());
     update();
   },
+  /** Resolves to what went wrong, for the user to read, or "". */
   async jump(session) {
-    win32.focusTerminal(); // at once; finding the tab takes a moment
+    const shown = win32.focusTerminal(); // at once; finding the tab takes a moment
+    if (!shown) log(failure("TERMINAL_NOT_IN_FRONT"));
     const tty = store.tty(session);
-    if (tty === null) return;
+    if (tty === null) return "不知道这个会话在哪个标签页，请在终端里自己切换。";
     try {
       const window = await selectTab(tty);
-      if (window && inTerminal()) win32.focusTerminal(window); // unless the user has moved on meanwhile
+      if (!window) {
+        log(failure("TAB_NOT_FOUND"));
+        return "没有找到这个会话的标签页。";
+      }
+      if (inTerminal()) win32.focusTerminal(window); // unless the user has moved on meanwhile
+      return shown ? "" : "标签页已切好，但 Windows 没让终端显示到前面，请手动切过去。";
     } catch (error) {
       log(error);
+      return "切换标签页时出错，原因记在 overlay.log 里。";
     }
   },
   setInteractive: (value) => window.setIgnoreMouseEvents(!value, { forward: true }),
