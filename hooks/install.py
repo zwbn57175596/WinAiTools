@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent
-FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_rules.py")
+FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_ide.py", "agy_rules.py")
 MARKER = "winaitools/hooks/overlay_hook.py"
 SETTINGS = Path.home() / ".claude" / "settings.json"
 HOME = Path.home() / ".local" / "share" / "winaitools"

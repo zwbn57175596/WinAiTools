@@ -1,14 +1,16 @@
-"""Tells the Windows overlay about sessions of Antigravity's CLI (agy).
+"""Tells the Windows overlay about sessions of Antigravity's CLI (agy) and IDE.
 
-Usage: agy_hook.py <hook|status|title|watch>
+Usage: agy_hook.py <hook|status|title|watch|watch-ide>
   hook    one of agy's hooks, with its JSON on stdin
   status  agy's status line command; shows nothing, but learns the mode and when agy asks for approval
   title   the same, in the place of the window title command
   watch   waits for an agy process to go away and says that its session ended
+  watch-ide  the same for an IDE; also notices when it waits for the user (see agy_ide.py)
 
 Only the interactive terminal runs a status line, and only then does a state file exist. Without one
-the hooks do nothing, so the IDE and `agy -p` are never held up. Whatever goes wrong, the hooks
-answer {} and agy asks in the terminal.
+the hooks do nothing, so `agy -p` is never held up. The IDE is told apart by its command line; there
+only a question waits for the overlay, because a waiting Stop hook would block what the user types.
+Whatever goes wrong, the hooks answer {} and agy asks by itself.
 """
 
 import json
@@ -19,6 +21,7 @@ import sys
 import time
 from pathlib import Path
 
+import agy_ide
 import agy_rules
 from overlay_hook import DECISION_SECONDS, REPLY_POLL, REPLY_SECONDS, _checked_answers, _digest, _proc_entry, _text
 from overlay_hook import detail, session_process, terminal
@@ -26,6 +29,7 @@ from overlay_ipc import Mailbox, overlay_root
 
 STATES = Path(".local/share/winaitools/agy")
 WATCH_EVERY = 2
+LOOK_EVERY = 0.5
 FILE_VERBS = {"edit_file": "编辑", "write_file": "写入", "read_file": "读取"}
 APPROVAL = {"text": "在等你批准", "reason": "permission_prompt"}
 
@@ -85,6 +89,44 @@ def on_hook(payload: dict, box: Mailbox, state: State, gemini: Path) -> dict:
     return handler(payload, box, state, known, message, gemini) if handler else {}
 
 
+def on_ide_hook(payload: dict, box: Mailbox, turns: agy_ide.Turns) -> dict:
+    session, conversation, event = payload["rootConversationId"], payload["conversationId"], payload["hookEventName"]
+    agent = conversation if conversation != session else ""
+    cwd = _text((payload.get("workspacePaths") or [""])[0])
+    message = agy_ide.message(session, cwd, agent)
+    first = event == "PreInvocation" and payload.get("invocationNum") == 0
+    if first:
+        transcript = Path(payload["transcriptPath"])
+        data = transcript.parents[[parent.name for parent in transcript.parents].index("brain") + 1]
+        turns.begin(conversation, session, cwd, data, payload.get("initialNumSteps") or 0)
+    elif event == "Stop":
+        turns.finish(conversation)
+    if not box.alive():
+        return {}
+    if first and not agent:
+        box.post_event({"kind": "prompt", **message})
+    elif event == "PreToolUse":
+        tool, args = _call(payload)
+        if tool == "ask_question":
+            return _question(args, box, turns, message)
+        box.post_event({"kind": "tool", **message, "text": describe(tool, args)})
+    elif event == "PostToolUse":
+        box.post_event({"kind": "settled", **message, "digest": _call_digest(payload)})
+    elif event == "Stop" and not agent:
+        _report_stop(payload, box, message)
+    return {}
+
+
+def _report_stop(payload: dict, box: Mailbox, message: dict) -> bool:
+    """Returns whether subagents or background tasks are still running."""
+    background = not payload.get("fullyIdle", True)
+    if payload.get("terminationReason") == "ERROR":
+        box.post_event({"kind": "failure", **message, "text": _text(payload.get("error"))})
+    else:
+        box.post_event({"kind": "stop", **message, "text": _last_words(payload.get("transcriptPath")), "background": background})
+    return background
+
+
 def _invocation(payload, box, state, known, message, gemini) -> dict:
     if message["agent"]:
         return {}
@@ -118,7 +160,7 @@ def _tool(payload, box, state, known, message, gemini) -> dict:
     return {}
 
 
-def _question(args, box, state, message) -> dict:
+def _question(args, box, process, message) -> dict:
     try:
         questions = [
             {"question": question["question"], "multiSelect": bool(question.get("is_multi_select")),
@@ -129,7 +171,7 @@ def _question(args, box, state, message) -> dict:
         return {}
     if not questions or not all(q["options"] and all(isinstance(o["label"], str) for o in q["options"]) for q in questions):
         return {}
-    answer = _ask(box, state, message, "question", DECISION_SECONDS, blocking=True, questions=questions)
+    answer = _ask(box, process, message, "question", DECISION_SECONDS, blocking=True, questions=questions)
     answers = _checked_answers(answer, questions)
     if answers is None:
         return {}
@@ -151,12 +193,7 @@ def _stop(payload, box, state, known, message, gemini) -> dict:
     if not box.alive():
         return {}
     box.cancel_replies(message["session"])
-    background = not payload.get("fullyIdle", True)
-    if payload.get("terminationReason") == "ERROR":
-        box.post_event({"kind": "failure", **message, "text": _text(payload.get("error"))})
-    else:
-        box.post_event({"kind": "stop", **message, "text": _last_words(payload.get("transcriptPath")), "background": background})
-    if background:  # waiting would hold up what the subagents report back
+    if _report_stop(payload, box, message):  # waiting would hold up what the subagents report back
         if known.get("pending"):
             box.post_event({"kind": "attention", **message, **APPROVAL})
         return {}
@@ -224,6 +261,17 @@ def watch(state: State, box: Mailbox) -> None:
         box.post_event({"kind": "end", **_message(state, known["conversation"], "")})
 
 
+def watch_ide(turns: agy_ide.Turns, box: Mailbox) -> None:
+    lock = turns.lock()
+    if not lock:
+        return
+    started = _started(turns.pid)
+    watcher = agy_ide.Watcher(turns, box)
+    while started is not None and _started(turns.pid) == started:
+        time.sleep(LOOK_EVERY if watcher.look() else WATCH_EVERY)
+    watcher.end()
+
+
 def describe(tool: str, args: dict) -> str:
     """What the tool call does, in one short line."""
     line = tool
@@ -272,8 +320,8 @@ def _message(state: State, session: str, cwd: str, agent: str = "") -> dict:
     return {"session": session, "agent": agent, "cwd": cwd, "source": "agy", "tty": terminal(state.pid, os.environ)}
 
 
-def _ask(box: Mailbox, state: State, message: dict, kind: str, timeout: float, poll: float = 0.1, **extra) -> dict | None:
-    return box.ask({"type": kind, **message, **extra}, timeout, lambda: _started(state.pid) is not None, poll)
+def _ask(box: Mailbox, process: State | agy_ide.Turns, message: dict, kind: str, timeout: float, poll: float = 0.1, **extra) -> dict | None:
+    return box.ask({"type": kind, **message, **extra}, timeout, lambda: _started(process.pid) is not None, poll)
 
 
 def _started(pid: int) -> int | None:
@@ -286,8 +334,8 @@ def _started(pid: int) -> int | None:
     return None if fields[0] == "Z" else int(fields[19])
 
 
-def _start_watching(pid: int) -> None:
-    subprocess.Popen([sys.executable, os.path.abspath(__file__), "watch", str(pid)], start_new_session=True, cwd="/",
+def _start_watching(pid: int, mode: str = "watch") -> None:
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), mode, str(pid)], start_new_session=True, cwd="/",
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -299,6 +347,9 @@ def main() -> None:
     if mode == "watch":
         watch(State(states, int(sys.argv[2])), Mailbox(root))
         return
+    if mode == "watch-ide":
+        watch_ide(agy_ide.Turns(states, int(sys.argv[2])), Mailbox(root))
+        return
     output = "{}" if mode == "hook" else ""
     try:
         payload = json.loads(sys.stdin.buffer.read())
@@ -307,7 +358,11 @@ def main() -> None:
         pid = session_process(os.getpid(), _proc_entry)
         if root is not None and pid is not None:
             state = State(states, pid)
-            if mode == "hook":
+            if mode == "hook" and agy_ide.is_ide(pid):
+                if payload["hookEventName"] == "PreInvocation":
+                    _start_watching(pid, "watch-ide")  # leaves at once if there is one already
+                output = json.dumps(on_ide_hook(payload, Mailbox(root), agy_ide.Turns(states, pid)))
+            elif mode == "hook":
                 output = json.dumps(on_hook(payload, Mailbox(root), state, Path.home() / ".gemini"))
             else:
                 first = state.read() is None
