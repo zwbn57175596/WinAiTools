@@ -4,6 +4,8 @@ Usage: python3 hooks/install.py <install|uninstall|status> [claude|agy]
 Only touches entries whose command runs our own hook script. Both agents share the installed scripts.
 """
 
+from __future__ import annotations  # macOS comes with Python 3.9
+
 import copy
 import json
 import os
@@ -13,8 +15,10 @@ import sys
 import time
 from pathlib import Path
 
+import processes
+
 SOURCE = Path(__file__).resolve().parent
-FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_ide.py", "agy_rules.py")
+FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_ide.py", "agy_rules.py", "processes.py")
 MARKER = "winaitools/hooks/overlay_hook.py"
 SETTINGS = Path.home() / ".claude" / "settings.json"
 HOME = Path.home() / ".local" / "share" / "winaitools"
@@ -164,6 +168,8 @@ def save(settings: Path, before: dict, after: dict) -> Path | None:
 def overlay_dir() -> Path:
     if "WINAITOOLS_OVERLAY_DIR" in os.environ:  # for trying things out next to a running overlay
         return Path(os.environ["WINAITOOLS_OVERLAY_DIR"])
+    if processes.MAC:
+        return Path.home() / "Library" / "Application Support" / "WinAiTools" / "overlay"
     local = subprocess.run(["cmd.exe", "/c", "echo %LOCALAPPDATA%"], cwd="/mnt/c", capture_output=True, text=True, check=True).stdout.strip()
     root = subprocess.run(["wslpath", "-u", local], capture_output=True, text=True, check=True).stdout.strip()
     return Path(root) / "WinAiTools" / "overlay"

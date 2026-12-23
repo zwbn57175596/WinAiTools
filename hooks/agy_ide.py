@@ -1,9 +1,11 @@
-"""Watches the conversations of an Antigravity IDE, whose agent is `agy --hub` inside WSL.
+"""Watches the conversations of an Antigravity IDE, whose agent is `agy --hub`, on Windows inside WSL.
 
 The hooks do not tell when the IDE waits for the user or when a turn is interrupted. Antigravity's own
 databases do. They are opened read-only, and their format may change: whatever cannot be read only
 costs the alert.
 """
+
+from __future__ import annotations  # macOS comes with Python 3.9
 
 import fcntl
 import json
@@ -13,6 +15,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import processes
+from overlay_hook import place
 from overlay_ipc import Mailbox
 
 SOURCE = "IDE"
@@ -22,14 +26,11 @@ WAITS = {"text": "在等你处理", "reason": "permission_prompt"}
 
 
 def is_ide(pid: int) -> bool:
-    try:
-        return "--hub" in Path(f"/proc/{pid}/cmdline").read_text().split("\0")
-    except OSError:
-        return False
+    return "--hub" in processes.arguments(pid)
 
 
 def message(session: str, cwd: str, agent: str = "") -> dict:
-    return {"session": session, "agent": agent, "cwd": cwd, "source": SOURCE, "tty": None}
+    return {"session": session, "agent": agent, "cwd": cwd, "source": SOURCE, **place(None, os.environ)}
 
 
 class Turns:

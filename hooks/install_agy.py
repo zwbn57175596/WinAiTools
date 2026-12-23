@@ -1,5 +1,7 @@
 """Adds or removes the overlay's hooks for Antigravity's CLI. Run it through install.py."""
 
+from __future__ import annotations  # macOS comes with Python 3.9
+
 import shutil
 import sys
 from pathlib import Path

@@ -13,6 +13,8 @@ only a question waits for the overlay, because a waiting Stop hook would block w
 Whatever goes wrong, the hooks answer {} and agy asks by itself.
 """
 
+from __future__ import annotations  # macOS comes with Python 3.9
+
 import json
 import os
 import signal
@@ -23,8 +25,9 @@ from pathlib import Path
 
 import agy_ide
 import agy_rules
-from overlay_hook import DECISION_SECONDS, REPLY_POLL, REPLY_SECONDS, _checked_answers, _digest, _proc_entry, _text
-from overlay_hook import detail, session_process, terminal
+import processes
+from overlay_hook import DECISION_SECONDS, REPLY_POLL, REPLY_SECONDS, _checked_answers, _digest, _text
+from overlay_hook import detail, place, session_process
 from overlay_ipc import Mailbox, overlay_root
 
 STATES = Path(".local/share/winaitools/agy")
@@ -321,21 +324,16 @@ def _call_digest(payload: dict) -> str:
 
 
 def _message(state: State, session: str, cwd: str, agent: str = "") -> dict:
-    return {"session": session, "agent": agent, "cwd": cwd, "source": "agy", "tty": terminal(state.pid, os.environ)}
+    return {"session": session, "agent": agent, "cwd": cwd, "source": "agy", **place(state.pid, os.environ)}
 
 
 def _ask(box: Mailbox, process: State | agy_ide.Turns, message: dict, kind: str, timeout: float, poll: float = 0.1, **extra) -> dict | None:
     return box.ask({"type": kind, **message, **extra}, timeout, lambda: _started(process.pid) is not None, poll)
 
 
-def _started(pid: int) -> int | None:
-    """When a process began. Together with the pid this names it for good; pids are used again."""
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-    except OSError:
-        return None
-    fields = stat[stat.rindex(")") + 2:].split()
-    return None if fields[0] == "Z" else int(fields[19])
+def _started(pid: int) -> int | str | None:
+    process = processes.find(pid)
+    return process.started if process else None
 
 
 def _start_watching(pid: int, mode: str = "watch") -> None:
@@ -359,7 +357,7 @@ def main() -> None:
         payload = json.loads(sys.stdin.buffer.read())
         if mode == "title":
             output = Path(_text(payload.get("cwd"))).name
-        pid = session_process(os.getpid(), _proc_entry)
+        pid = session_process(os.getpid(), processes.find)
         if root is not None and pid is not None:
             state = State(states, pid)
             if mode == "hook" and agy_ide.is_ide(pid):

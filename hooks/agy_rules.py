@@ -4,6 +4,8 @@ Being wrong is harmless in both directions: a card too many costs a click, and w
 asks in the terminal. The rules are at https://antigravity.google/docs/permissions.
 """
 
+from __future__ import annotations  # macOS comes with Python 3.9
+
 import json
 import re
 import shlex
