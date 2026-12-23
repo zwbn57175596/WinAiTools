@@ -25,6 +25,14 @@ test("connect and disconnect use the matching action", async () => {
   }
 });
 
+test("agy goes through the same installer and may be missing", async () => {
+  const wsl = fake(["/h", "unavailable\n", "/h", ""]);
+  const connection = new Connection("C:\\h", wsl.exec, "agy");
+  assert.equal(await connection.status(), "unavailable");
+  await connection.connect();
+  assert.deepEqual([wsl.calls[1].slice(-2), wsl.calls[3].slice(-2)], [["status", "agy"], ["install", "agy"]]);
+});
+
 test("an unexpected status is an error, not a guess", async () => {
   await assert.rejects(new Connection("C:\\h", fake(["/h", "???"]).exec).status());
 });

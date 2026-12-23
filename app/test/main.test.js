@@ -9,22 +9,25 @@ const path = require("node:path");
 
 const MAIN = path.join(__dirname, "../main.js");
 
-async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail } = {}) {
+async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail, agy = "unavailable", agyFail } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "main-"));
   const root = path.join(home, "WinAiTools", "overlay");
   fs.mkdirSync(root, { recursive: true });
   prepare?.(root);
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
 
-  const world = { root, home, focused: [], focusable: true, tabs: [], tabWindow: 0, windows: [], switches: {}, quits: 0, exe, wsl: [], dialogs: [], login: [], menu: null };
+  const world = { root, home, focused: [], focusable: true, tabs: [], tabWindow: 0, windows: [], switches: {}, quits: 0, exe, wsl: [], agy: [], dialogs: [], login: [], menu: null };
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   class Connection {
+    #agent;
+    constructor(_folder, _exec, agent = "claude") { this.#agent = agent; }
     async #run(action, result) {
-      world.wsl.push(action);
-      if (fail) throw new Error(fail);
+      const isAgy = this.#agent === "agy";
+      (isAgy ? world.agy : world.wsl).push(action);
+      if (fail || (isAgy && agyFail)) throw new Error(fail ?? agyFail);
       return result;
     }
-    status() { return this.#run("status", hooks); }
+    status() { return this.#run("status", this.#agent === "agy" ? agy : hooks); }
     connect() { return this.#run("connect"); }
     disconnect() { return this.#run("disconnect"); }
   }
@@ -311,8 +314,53 @@ test("hooks that are already there are adopted without asking", async (t) => {
 });
 
 test("an ordinary start leaves WSL alone", async (t) => {
+  for (const settings of [{ connected: "1.0.0", agyChecked: "1.0.0" }, { connected: "1.0.0", agyAsked: true }, { connected: "1.0.0", agyConnected: "1.0.0" }]) {
+    const w = await launch(t, { agy: "absent", prepare: remembered(settings) });
+    assert.deepEqual([w.wsl, w.agy, w.dialogs.length], [[], [], 0]);
+    t.mock.timers.reset();
+  }
+});
+
+test("agy is offered once it is there, and declining is remembered", async (t) => {
+  const w = await launch(t, { agy: "absent", choose: 1, prepare: remembered({ connected: "1.0.0" }) });
+  assert.equal(w.dialogs[0].message, "要连接 WSL 里的 Antigravity（agy）吗？");
+  assert.deepEqual([w.wsl, w.agy, w.dialogs.length], [[], ["status"], 1]);
+  const saved = JSON.parse(fs.readFileSync(SETTINGS(w)));
+  t.mock.timers.reset();
+  const again = await launch(t, { agy: "absent", version: "1.1.0", prepare: remembered(saved) });
+  assert.deepEqual([again.agy, again.dialogs.length], [[], 0]);
+  await again.click("连接 Antigravity");
+  await again.click("断开 Antigravity");
+  assert.deepEqual([again.agy, again.wsl], [["connect", "disconnect"], ["connect"]]);
+});
+
+test("accepting connects agy, and an update refreshes both agents", async (t) => {
+  const w = await launch(t, { agy: "absent", hooks: "absent" });
+  assert.deepEqual([w.wsl, w.agy, w.dialogs.length], [["status", "connect"], ["status", "connect"], 2]);
+  const saved = JSON.parse(fs.readFileSync(SETTINGS(w)));
+  t.mock.timers.reset();
+  const again = await launch(t, { version: "1.1.0", prepare: remembered(saved) });
+  assert.deepEqual([again.wsl, again.agy, again.dialogs.length], [["connect"], ["connect"], 0]);
+});
+
+test("without agy nothing is asked, and it is only looked for again after an update", async (t) => {
   const w = await launch(t, { prepare: remembered({ connected: "1.0.0" }) });
-  assert.deepEqual([w.wsl, w.dialogs.length], [[], 0]);
+  assert.deepEqual([w.agy, w.dialogs.length], [["status"], 0]);
+  const saved = JSON.parse(fs.readFileSync(SETTINGS(w)));
+  t.mock.timers.reset();
+  const same = await launch(t, { prepare: remembered(saved) });
+  assert.deepEqual(same.agy, []);
+  t.mock.timers.reset();
+  const updated = await launch(t, { version: "1.1.0", prepare: remembered(saved) });
+  assert.deepEqual(updated.agy, ["status"]);
+});
+
+test("a failed look for agy does not bother the user, a failed connection does", async (t) => {
+  const w = await launch(t, { agyFail: "都已经有你自己的命令", prepare: remembered({ connected: "1.0.0" }) });
+  assert.deepEqual([w.agy, w.dialogs.length], [["status"], 0]);
+  await w.click("连接 Antigravity");
+  assert.equal(w.dialogs[0].message, "没有连接上 Antigravity");
+  assert.match(w.dialogs[0].detail, /都已经有你自己的命令/);
 });
 
 test("a new version refreshes the hooks without asking", async (t) => {
@@ -373,6 +421,7 @@ test("--uninstall disconnects, drops the login item and quits, even if WSL fails
   for (const fail of [undefined, "没有找到 WSL"]) {
     const w = await launch(t, { argv: ["--uninstall"], fail });
     await w.settle();
+    assert.deepEqual(w.agy, ["disconnect"]);
     assert.deepEqual([w.wsl, w.login, w.quits, w.windows.length, w.dialogs.length], [["disconnect"], [false], 1, 0, 0]);
     t.mock.timers.reset();
   }

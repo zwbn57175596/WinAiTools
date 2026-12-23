@@ -6,20 +6,22 @@ const TIMEOUT = 90_000; // WSL may have to start up first
 const runWsl = (file, args) => promisify(execFile)(file, args, {
   timeout: TIMEOUT, windowsHide: true, env: { ...process.env, WSL_UTF8: "1" } });
 
-/** Adds and removes the Claude Code hooks by running hooks/install.py inside the default WSL distribution. */
+/** Adds and removes one agent's hooks by running hooks/install.py inside the default WSL distribution. */
 class Connection {
   #folder;
   #exec;
+  #agent;
 
-  constructor(folder, exec = runWsl) {
+  constructor(folder, exec = runWsl, agent = "") {
     this.#folder = folder;
     this.#exec = exec;
+    this.#agent = agent ? [agent] : []; // the installer takes Claude Code for granted
   }
 
-  /** "connected", "outdated" or "absent" */
+  /** "connected", "outdated", "absent", or "unavailable" if the agent itself is not installed */
   async status() {
     const answer = await this.#install("status");
-    if (!["connected", "outdated", "absent"].includes(answer)) throw new Error("安装脚本的回答看不懂");
+    if (!["connected", "outdated", "absent", "unavailable"].includes(answer)) throw new Error("安装脚本的回答看不懂");
     return answer;
   }
 
@@ -33,7 +35,7 @@ class Connection {
 
   async #install(action) {
     const folder = await this.#wsl("wslpath", "-u", this.#folder);
-    return this.#wsl("env", "PYTHONUTF8=1", "/usr/bin/python3", `${folder}/install.py`, action);
+    return this.#wsl("env", "PYTHONUTF8=1", "/usr/bin/python3", `${folder}/install.py`, action, ...this.#agent);
   }
 
   async #wsl(...command) {

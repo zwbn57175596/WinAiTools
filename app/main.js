@@ -29,12 +29,20 @@ app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 
 const store = new Store();
 const chime = new Chime();
-const connection = new Connection(HOOKS);
+const claude = {
+  name: "Claude Code", asked: "asked", connected: "connected", connection: new Connection(HOOKS),
+  question: "要连接 WSL 里的 Claude Code 吗？", file: "~/.claude/settings.json 里加上浮窗的钩子",
+};
+const antigravity = {
+  name: "Antigravity", asked: "agyAsked", connected: "agyConnected", connection: new Connection(HOOKS, undefined, "agy"),
+  question: "要连接 WSL 里的 Antigravity（agy）吗？", file: "~/.gemini 里加上浮窗的钩子和一个不显示内容的状态栏命令",
+};
 let mailbox = null;
 let window = null;
 let tray = null;
 let muted = false;
-let settings = {}; // { asked, connected: the version whose hooks are installed, autoHide }
+// { asked, connected: the version whose hooks are installed, the same for agy, agyChecked: the version that found no agy, autoHide }
+let settings = {};
 let sent = "";
 let awake = 0; // like a clock, but stands still while the computer sleeps
 let lastPoll = Date.now();
@@ -215,7 +223,9 @@ function drawMenu() {
     { label: "开机自动启动", type: "checkbox", checked: app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,
       click: (item) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: item.checked }) },
     { type: "separator" },
-    settings.connected ? { label: "断开 Claude Code", click: disconnect } : { label: "连接 Claude Code", click: connect },
+    ...[claude, antigravity].map((agent) => settings[agent.connected]
+      ? { label: `断开 ${agent.name}`, click: () => disconnect(agent) }
+      : { label: `连接 ${agent.name}`, click: () => connect(agent) }),
     { label: "退出", click: () => app.quit() },
   ]));
 }
@@ -236,23 +246,21 @@ function remember(changes) {
   drawMenu();
 }
 
-async function connect() {
+async function connect(agent) {
   try {
-    await connection.connect();
-    remember({ asked: true, connected: app.getVersion() });
-    return true;
+    await agent.connection.connect();
+    remember({ [agent.asked]: true, [agent.connected]: app.getVersion() });
   } catch (error) {
-    await tell("没有连接上 Claude Code", error.message);
-    return false;
+    await tell(`没有连接上 ${agent.name}`, error.message);
   }
 }
 
-async function disconnect() {
+async function disconnect(agent) {
   try {
-    await connection.disconnect();
-    remember({ asked: true, connected: "" });
+    await agent.connection.disconnect();
+    remember({ [agent.asked]: true, [agent.connected]: "" });
   } catch (error) {
-    await tell("没有断开", error.message);
+    await tell(`没有断开 ${agent.name}`, error.message);
   }
 }
 
@@ -261,38 +269,53 @@ function tell(message, detail) {
 }
 
 /** Asks on the first start and refreshes the hooks after an update. Any other start leaves WSL asleep. */
-async function setUpConnection() {
-  if (settings.connected) {
-    if (settings.connected !== app.getVersion()) await connect();
-    return;
+async function setUpConnections() {
+  if (await undecided(claude)) {
+    let status;
+    try {
+      status = await claude.connection.status();
+    } catch (error) {
+      await tell("暂时连不上 Claude Code", error.message);
+      return; // agy lives in the same WSL
+    }
+    await offer(claude, status);
   }
-  if (settings.asked) return;
-  let status;
-  try {
-    status = await connection.status();
-  } catch (error) {
-    await tell("暂时连不上 Claude Code", error.message);
-    return;
+  if (await undecided(antigravity) && settings.agyChecked !== app.getVersion()) {
+    const status = await antigravity.connection.status(); // if this fails it is only logged: agy may not even be in use
+    if (status === "unavailable") remember({ agyChecked: app.getVersion() });
+    else await offer(antigravity, status);
   }
+}
+
+/** Whether it is still open if the user wants this agent connected. Refreshes the hooks after an update. */
+async function undecided(agent) {
+  if (!settings[agent.connected]) return !settings[agent.asked];
+  if (settings[agent.connected] !== app.getVersion()) await connect(agent);
+  return false;
+}
+
+async function offer(agent, status) {
   if (status !== "absent") {
-    await connect();
+    await connect(agent);
     return;
   }
   const { response } = await dialog.showMessageBox({
-    type: "question", title: "会话浮窗", message: "要连接 WSL 里的 Claude Code 吗？",
-    detail: "会在 ~/.claude/settings.json 里加上浮窗的钩子，改动前先备份，你原有的设置不变。随时可以在托盘图标的菜单里断开。",
+    type: "question", title: "会话浮窗", message: agent.question,
+    detail: `会在 ${agent.file}，改动前先备份，你原有的设置不变。随时可以在托盘图标的菜单里断开。`,
     buttons: ["连接", "以后再说"], defaultId: 0, cancelId: 1,
   });
-  if (response === 0) await connect();
-  else remember({ asked: true });
+  if (response === 0) await connect(agent);
+  else remember({ [agent.asked]: true });
 }
 
 async function uninstall() {
   app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: false });
-  try {
-    await connection.disconnect();
-  } catch (error) {
-    log(error); // without the overlay the hooks do nothing, so this must not stop the uninstaller
+  for (const { connection } of [claude, antigravity]) {
+    try {
+      await connection.disconnect();
+    } catch (error) {
+      log(error); // without the overlay the hooks do nothing, so this must not stop the uninstaller
+    }
   }
   app.quit();
 }
@@ -312,7 +335,7 @@ function start() {
   beat();
   setInterval(beat, BEAT_EVERY);
   setInterval(tick, POLL_EVERY);
-  setUpConnection().catch(log);
+  setUpConnections().catch(log);
 }
 
 process.on("uncaughtException", log);
