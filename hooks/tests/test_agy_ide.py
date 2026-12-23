@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from conftest import events, names
 
+import agy_hook
 from agy_hook import on_ide_hook
 from agy_ide import Turns, Watcher, is_ide
 
@@ -191,6 +192,26 @@ def test_closing_the_ide_ends_every_session_once(box, app, hook, turns):
     assert sorted((e["kind"], e["session"]) for e in events(box.root))[:2] == [("end", "m1"), ("end", "m2")]
     assert kinds(box).count("end") == 2
     assert turns.all() == {}
+
+
+def test_a_passing_file_error_does_not_end_the_watch(box, app, tmp_path, monkeypatch):
+    ide = subprocess.Popen(["sleep", "0.6"])
+    turns = Turns(tmp_path / "state", ide.pid)
+    turns.begin("m1", "m1", "/w/proj", tmp_path, 0)
+    looks = []
+
+    def look(self):
+        looks.append(ide.poll())  # also reaps it
+        if len(looks) == 1:
+            raise OSError("the Windows drive is busy")
+        return True
+
+    monkeypatch.setattr(Watcher, "look", look)
+    monkeypatch.setattr(agy_hook, "LOOK_EVERY", 0.05)
+    monkeypatch.setattr(agy_hook, "WATCH_EVERY", 0.05)
+    agy_hook.watch_ide(turns, box)
+    assert len(looks) > 2
+    assert kinds(box) == ["end"]
 
 
 def test_only_one_watcher_runs(turns):

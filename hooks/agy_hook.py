@@ -268,7 +268,11 @@ def watch_ide(turns: agy_ide.Turns, box: Mailbox) -> None:
     started = _started(turns.pid)
     watcher = agy_ide.Watcher(turns, box)
     while started is not None and _started(turns.pid) == started:
-        time.sleep(LOOK_EVERY if watcher.look() else WATCH_EVERY)
+        try:
+            running = watcher.look()
+        except OSError:
+            running = True  # the Windows drive can be busy for a moment
+        time.sleep(LOOK_EVERY if running else WATCH_EVERY)
     watcher.end()
 
 
