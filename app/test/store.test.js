@@ -401,7 +401,7 @@ test("an IDE conversation that is done leaves after 30 quiet minutes, one that n
 test("where a session runs is known, also for its alerts", () => {
   const s = new Store();
   s.event(ide("stop", { text: "要提交吗？" }), 0);
-  assert.deepEqual(s.about("s1"), { source: "IDE", tty: null, folder: "proj" });
-  assert.deepEqual(s.view(1).needs.map((need) => need.source), ["IDE"]);
+  assert.deepEqual(s.about("s1"), { source: "IDE", tty: null, app: "", cwd: "/w/proj", folder: "proj" });
+  assert.deepEqual(s.view(1).needs.map((need) => need.session), ["s1"]);
   assert.equal(s.about("gone"), null);
 });

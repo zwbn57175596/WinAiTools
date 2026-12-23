@@ -9,7 +9,7 @@ const path = require("node:path");
 
 const MAIN = path.join(__dirname, "../main.js");
 
-async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail, agy = "unavailable", agyFail } = {}) {
+async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail, agy = "unavailable", agyFail, platform = "win32" } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "main-"));
   const root = path.join(home, "WinAiTools", "overlay");
   fs.mkdirSync(root, { recursive: true });
@@ -48,14 +48,14 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
     isVisible() { return this.calls.findLast(([name]) => name === "showInactive" || name === "hide")?.[0] === "showInactive"; }
   }
   const app = Object.assign(new EventEmitter(), {
-    setPath() {}, getAppPath: () => "C:\\app", commandLine: { appendSwitch: (name, value) => { world.switches[name] = value; } }, quit: () => { world.quits++; },
+    setPath() {}, getAppPath: () => "C:\\app", setActivationPolicy: (policy) => { world.policy = policy; }, commandLine: { appendSwitch: (name, value) => { world.switches[name] = value; } }, quit: () => { world.quits++; },
     requestSingleInstanceLock: () => lock, whenReady: () => Promise.resolve(), getLoginItemSettings: () => ({}), setLoginItemSettings: (item) => world.login.push(item.openAtLogin),
     getVersion: () => version, isPackaged: true });
   const electron = { app, BrowserWindow, Menu: { buildFromTemplate: (items) => items },
     Tray: class { setToolTip() {} setContextMenu(menu) { world.menu = menu; } },
     dialog: { showMessageBox: async (options) => { world.dialogs.push(options); return { response: choose }; } }, nativeImage: { createFromBitmap: () => ({}) },
     powerMonitor: new EventEmitter(), ipcMain: { handle: (name, fn) => { (world.ipc ??= {})[name] = (...args) => fn({}, ...args); } },
-    screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1536 } }) }) };
+    screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1536 }, workArea: { x: 0, y: 38, width: 1536 } }) }) };
   const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: (window) => { world.focused.push(window ?? "any"); return world.focusable; },
     focusIde: (folder) => { world.ideFocused.push(folder); return world.ide; } };
   const tabs = { selectTab: async (tty) => {
@@ -65,18 +65,21 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   } };
 
   const load = Module._load;
-  const saved = { argv: process.argv, env: process.env.LOCALAPPDATA };
+  const saved = { argv: process.argv, env: process.env.LOCALAPPDATA, platform: Object.getOwnPropertyDescriptor(process, "platform") };
+  const objc = { frontmost: () => ({ id: world.exe, pid: 1 }) };
   const listeners = process.listeners("uncaughtException"), rejections = process.listeners("unhandledRejection");
-  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
+  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/objc") ? objc : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
   process.argv = ["electron", "app", ...argv];
   process.env.LOCALAPPDATA = home;
-  delete require.cache[MAIN];
+  Object.defineProperty(process, "platform", { ...saved.platform, value: platform });
+  for (const file of [MAIN, ...["desktop", "windows", "mac"].map((name) => path.join(__dirname, `../src/${name}.js`))]) delete require.cache[file];
   try {
     require(MAIN);
     await settle();
   } finally {
     Module._load = load;
     process.argv = saved.argv;
+    Object.defineProperty(process, "platform", saved.platform);
     if (saved.env === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = saved.env;
     for (const l of process.listeners("uncaughtException")) if (!listeners.includes(l)) process.off("uncaughtException", l);
     for (const l of process.listeners("unhandledRejection")) if (!rejections.includes(l)) process.off("unhandledRejection", l);
@@ -465,4 +468,26 @@ test("--uninstall disconnects, drops the login item and quits, even if WSL fails
     assert.deepEqual([w.wsl, w.login, w.quits, w.windows.length, w.dialogs.length], [["disconnect"], [false], 1, 0, 0]);
     t.mock.timers.reset();
   }
+});
+
+test("on a Mac it stays out of the Dock and sits below the menu bar, on every desktop", async (t) => {
+  t.mock.method(os, "homedir", () => process.env.LOCALAPPDATA);
+  const w = await launch(t, { platform: "darwin", hooks: "absent" });
+  const calls = Object.fromEntries(w.windows[0].calls.map(([name, ...args]) => [name, args]));
+  assert.deepEqual([w.policy, w.windows[0].options.type, calls.setBounds[0].y], ["accessory", "panel", 38]);
+  assert.equal(calls.setVisibleOnAllWorkspaces[1].visibleOnFullScreen, true);
+  assert.equal(w.dialogs[0].message, "要连接 Claude Code 吗？");
+});
+
+test("on a Mac a question goes back to the program it came from", async (t) => {
+  t.mock.method(os, "homedir", () => process.env.LOCALAPPDATA);
+  const w = await launch(t, { platform: "darwin", exe: "com.apple.Terminal" });
+  const root = path.join(w.home, "Library/Application Support/WinAiTools/overlay");
+  const answers = () => fs.readdirSync(path.join(root, "answers"));
+  fs.writeFileSync(path.join(root, "requests/question-s1-0000aaaa.json"), JSON.stringify({ ...question, app: "com.googlecode.iterm2", blocking: true }));
+  t.mock.timers.tick(500);
+  assert.deepEqual(answers(), []);
+  w.exe = "com.googlecode.iterm2";
+  t.mock.timers.tick(250);
+  assert.deepEqual(answers(), ["question-s1-0000aaaa.json"]);
 });

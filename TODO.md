@@ -3,8 +3,8 @@
 动手前先写设计。
 
 - [ ] **macOS 兼容**
-  - 目前只有 Windows 版能用的部分：`app/src/win32.js`（前台窗口）、`app/src/tabs.js`（靠 UI Automation 找 Windows Terminal 标签页）、`app/src/connection.js`（通过 WSL 装钩子）、通信目录 `%LOCALAPPDATA%`、NSIS 安装包。
-  - 最初的[会话浮窗设计](docs/superpowers/specs/2026-12-19-session-overlay-design.md)把 macOS 列为不做，开工时要一并改掉。
+  - [x] 代码和打包脚本已写好（[设计](docs/superpowers/specs/2026-12-24-macos-design.md)），但从没在 Mac 上运行过。
+  - [ ] 在 Mac 上打包（`scripts/build-mac.sh`），按设计里的真机验收清单逐项试。
 - [ ] **支持其他主流 AI agent（Codex、Antigravity 等）**
   - [x] Antigravity 命令行 `agy`：0.4.0，2026-12-24 用户试用通过（[设计](docs/superpowers/specs/2026-12-24-antigravity-cli-design.md)）。
   - [x] Antigravity IDE：0.5.0（[设计](docs/superpowers/specs/2026-12-24-antigravity-ide-design.md)）。

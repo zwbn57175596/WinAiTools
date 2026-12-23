@@ -46,3 +46,15 @@ for (const [name, error, want] of [
 ]) test(`explains: ${name}`, async () => {
   await assert.rejects(new Connection("C:\\h", failing(error).exec).connect(), want);
 });
+
+test("on a Mac the installer runs directly", async () => {
+  const mac = fake(["absent\n"]);
+  const folder = "/Applications/WinAiTools Overlay.app/Contents/Resources/hooks";
+  assert.equal(await new Connection(folder, mac.exec, "agy", true).status(), "absent");
+  assert.deepEqual(mac.calls, [["/usr/bin/env", "PYTHONUTF8=1", "/usr/bin/python3", `${folder}/install.py`, "status", "agy"]]);
+});
+
+test("on a Mac without Python it says how to get it", async () => {
+  const { exec } = failing({ code: 1, stderr: "xcode-select: note: No developer tools were found, requesting install." });
+  await assert.rejects(new Connection("/h", exec, "", true).status(), /xcode-select --install/);
+});

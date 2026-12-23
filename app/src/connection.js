@@ -3,16 +3,18 @@ const { promisify } = require("node:util");
 
 const TIMEOUT = 90_000; // WSL may have to start up first
 
-const runWsl = (file, args) => promisify(execFile)(file, args, {
+const run = (file, args) => promisify(execFile)(file, args, {
   timeout: TIMEOUT, windowsHide: true, env: { ...process.env, WSL_UTF8: "1" } });
 
-/** Adds and removes one agent's hooks by running hooks/install.py inside the default WSL distribution. */
+/** Adds and removes one agent's hooks by running hooks/install.py, on Windows inside the default WSL distribution. */
 class Connection {
   #folder;
   #exec;
   #agent;
+  #mac;
 
-  constructor(folder, exec = runWsl, agent = "") {
+  constructor(folder, exec = run, agent = "", mac = process.platform === "darwin") {
+    this.#mac = mac;
     this.#folder = folder;
     this.#exec = exec;
     this.#agent = agent ? [agent] : []; // the installer takes Claude Code for granted
@@ -34,15 +36,16 @@ class Connection {
   }
 
   async #install(action) {
-    const folder = await this.#wsl("wslpath", "-u", this.#folder);
-    return this.#wsl("env", "PYTHONUTF8=1", "/usr/bin/python3", `${folder}/install.py`, action, ...this.#agent);
+    const folder = this.#mac ? this.#folder : await this.#run("wslpath", "-u", this.#folder);
+    return this.#run("env", "PYTHONUTF8=1", "/usr/bin/python3", `${folder}/install.py`, action, ...this.#agent);
   }
 
-  async #wsl(...command) {
+  async #run(...command) {
     try {
-      return (await this.#exec("wsl.exe", ["-e", ...command])).stdout.trim();
+      const [file, args] = this.#mac ? ["/usr/bin/env", command.slice(1)] : ["wsl.exe", ["-e", ...command]];
+      return (await this.#exec(file, args)).stdout.trim();
     } catch (error) {
-      throw new Error(explain(error));
+      throw new Error(this.#mac ? explainMac(error) : explain(error));
     }
   }
 }
@@ -53,6 +56,13 @@ function explain(error) {
   const output = `${error.stderr ?? ""}\n${error.stdout ?? ""}`.trim();
   if (/python3.*No such file/.test(output)) return "WSL 里没有 Python 3，请先安装它。";
   return output.split("\n").at(-1) || `WSL 出错（代码 ${error.code}）`;
+}
+
+function explainMac(error) {
+  const output = `${error.stderr ?? ""}\n${error.stdout ?? ""}`.trim();
+  if (/xcode-select|developer tools/i.test(output)) return "Mac 上还没有 Python 3。请在终端里运行 xcode-select --install，装好后再试。";
+  if (error.killed) return "安装脚本没有响应，请稍后再试。";
+  return output.split("\n").at(-1) || `安装脚本出错（代码 ${error.code}）`;
 }
 
 module.exports = { Connection };

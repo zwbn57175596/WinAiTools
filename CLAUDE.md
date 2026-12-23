@@ -11,6 +11,8 @@ npm --prefix app test                                  # overlay (view tests nee
 node --test --test-name-pattern "subagent" app/test/store.test.js   # one overlay test
 scripts/deploy.sh                                      # development copy: sync to Windows and restart; --stop only stops it
 scripts/build-installer.sh                             # NSIS installer into dist/
+scripts/build-mac.sh                                   # macOS app into dist/; runs on a Mac only
+uv run --no-project --python 3.9 --with pytest python -m pytest hooks/tests -q   # macOS comes with Python 3.9
 python3 hooks/install.py install                       # copies hooks to ~/.local/share/winaitools and edits ~/.claude/settings.json
 python3 hooks/install.py install agy                   # the same for Antigravity's CLI, in ~/.gemini; also uninstall and status
 ```
@@ -29,6 +31,8 @@ Hooks (`hooks/`, Python stdlib only, run in WSL) and the overlay (`app/`, Electr
 - Requests with `blocking: true` are not visible in the terminal while the hook waits, so `main.js` releases them as soon as the program they came from (terminal or IDE) is in front.
 - A hook that gets no valid answer prints nothing and exits 0, so the terminal takes over. Never turn that into an approval.
 - `app/main.js` polls `mailbox.js`, feeds `store.js` (session states, what to show) and `chime.js` (when to ring), and sends the view to `renderer/view.js`. `store`, `chime`, `question` and `mailbox` do not use Electron, so they are tested with plain Node.
+- What differs between Windows and macOS is in `app/src/windows.js` and `app/src/mac.js` (same exports, chosen by `desktop.js`) and in `hooks/processes.py`. **The macOS side has never run on a Mac**; the checklist is in `docs/superpowers/specs/2026-12-24-macos-design.md`. Hooks must keep working on Python 3.9.
+- On macOS messages also carry `app`, the identifier of the program a session runs in, from the inherited `__CFBundleIdentifier`.
 - `app/src/tabs.js` switches to a session's Windows Terminal tab: hooks report the session's `/dev/pts` number, the script shows a unique progress value there and finds the tab with it through UI Automation. Tab titles are useless, because Ubuntu's profile suppresses them.
 - `app/src/connection.js` runs `hooks/install.py` inside the default WSL distribution. `main.js` does this only on the first start, after an update, or from the tray menu, so that logging in does not start WSL.
 - `app/build/installer.nsh` runs the overlay with `--uninstall` to remove the hooks, except when an update runs the old uninstaller. It waits until the program file can be deleted, because Electron's helper processes hold files for a moment.

@@ -7,11 +7,11 @@
   --stale: #5d6480;
   --text: #d9f7ff;
   --dim: #94a3c4;
-  --mono: "Cascadia Mono", Consolas, monospace;
+  --mono: "Cascadia Mono", Consolas, Menlo, monospace;
 }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: transparent; }
-body { color: var(--text); font: 13px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; user-select: none; cursor: default; }
+body { color: var(--text); font: 13px/1.5 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; user-select: none; cursor: default; }
 button, textarea { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; }
 
 /* The shell glows; the panel is clipped. A clipped element would clip its own shadow. */

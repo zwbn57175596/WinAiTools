@@ -3,18 +3,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { Chime } = require("./src/chime");
 const { Connection } = require("./src/connection");
+const desktop = require("./src/desktop");
 const { Mailbox } = require("./src/mailbox");
 const { Store } = require("./src/store");
-const { selectTab } = require("./src/tabs");
-const win32 = require("./src/win32");
 
-const HOME = path.join(process.env.LOCALAPPDATA, "WinAiTools");
+const HOME = desktop.folder();
 const SIZE = { width: 440, height: 600 };
 const POLL_EVERY = 250;
 const BEAT_EVERY = 5000;
 const LOG_AGAIN_AFTER = 10 * 60_000;
-const TERMINAL = "windowsterminal.exe";
-const HOMES = { IDE: "antigravity ide.exe" }; // where sessions of a source run, unless in the terminal
 const ACTIONS = new Set(["allow", "deny", "answer", "reply", "release"]);
 const LOGIN_ITEM = { path: process.execPath, args: app.isPackaged ? [] : [`"${app.getAppPath()}"`] };
 const SETTINGS = path.join(HOME, "settings.json");
@@ -32,11 +29,11 @@ const store = new Store();
 const chime = new Chime();
 const claude = {
   name: "Claude Code", asked: "asked", connected: "connected", connection: new Connection(HOOKS),
-  question: "要连接 WSL 里的 Claude Code 吗？", file: "~/.claude/settings.json 里加上浮窗的钩子",
+  question: `要连接 ${desktop.where}Claude Code 吗？`, file: "~/.claude/settings.json 里加上浮窗的钩子",
 };
 const antigravity = {
   name: "Antigravity", asked: "agyAsked", connected: "agyConnected", connection: new Connection(HOOKS, undefined, "agy"),
-  question: "要连接 WSL 里的 Antigravity（agy）吗？", file: "~/.gemini 里加上浮窗的钩子和一个不显示内容的状态栏命令",
+  question: `要连接 ${desktop.where}Antigravity（agy）吗？`, file: "~/.gemini 里加上浮窗的钩子和一个不显示内容的状态栏命令",
 };
 let mailbox = null;
 let window = null;
@@ -50,7 +47,7 @@ let lastPoll = Date.now();
 let quitting = false;
 let healthy = true; // whether the last tick got all the way to the window
 const toRelease = new Set(); // requests that belong in the terminal
-const blocking = new Map(); // requests that cannot be seen where they came from until we let go of them → source
+const blocking = new Map(); // requests that cannot be seen where they came from until we let go of them → where the session runs
 const logged = new Map(); // error → when it was last written
 
 /** Where something went wrong, never what the sessions were saying. */
@@ -72,9 +69,11 @@ function createWindow() {
   window = new BrowserWindow({
     ...SIZE, show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false,
     skipTaskbar: true, hasShadow: false, fullscreenable: false, maximizable: false, minimizable: false, closable: false, title: "会话浮窗",
+    ...desktop.windowOptions,
     webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: false },
   });
   window.setAlwaysOnTop(true, "screen-saver");
+  desktop.prepareWindow(window);
   window.setIgnoreMouseEvents(true, { forward: true });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -90,25 +89,17 @@ function createWindow() {
 }
 
 function place() {
-  const { bounds } = screen.getPrimaryDisplay();
-  window.setBounds({ x: bounds.x + Math.round((bounds.width - SIZE.width) / 2), y: bounds.y, ...SIZE });
-}
-
-function inTerminal() {
-  return win32.foregroundExe() === TERMINAL;
-}
-
-/** Whether the user is looking at the program that sessions of this source run in. */
-function inFront(source) {
-  return win32.foregroundExe() === (HOMES[source] ?? TERMINAL);
+  const display = screen.getPrimaryDisplay();
+  const { bounds } = display;
+  window.setBounds({ x: bounds.x + Math.round((bounds.width - SIZE.width) / 2), y: desktop.top(display), ...SIZE });
 }
 
 function onRequest(request) {
   const now = Date.now();
   store.request(request, now);
   // While our hook waits the terminal does not show the question, so give it back to a user who is right there.
-  if (request.type === "question" && inFront(request.source)) toRelease.add(request.id);
-  if (request.blocking) blocking.set(request.id, request.source);
+  if (request.type === "question" && desktop.inFront(request)) toRelease.add(request.id);
+  if (request.blocking) blocking.set(request.id, { source: request.source, app: request.app });
 }
 
 function onDrop(id) {
@@ -124,7 +115,7 @@ function tick() {
   lastPoll = now;
   try {
     mailbox.poll(awake);
-    for (const [id, source] of blocking) if (inFront(source)) toRelease.add(id);
+    for (const [id, about] of blocking) if (desktop.inFront(about)) toRelease.add(id);
     for (const id of toRelease) {
       if (!mailbox.answer(id, "release")) continue; // tried again on the next tick
       toRelease.delete(id);
@@ -148,7 +139,7 @@ function update(now = Date.now()) {
   if (window.isDestroyed()) throw new Error("the window is gone");
   const view = { ...store.view(now), autoHide: Boolean(settings.autoHide) };
   const { needs } = view;
-  const ring = chime.tick({ needs: needs.map(({ key, source }) => ({ key, quiet: inFront(source) })), quiet: muted }, now);
+  const ring = chime.tick({ needs: needs.map(({ key, session }) => ({ key, quiet: desktop.inFront(store.about(session)) })), quiet: muted }, now);
   const json = JSON.stringify(view);
   if (json !== sent && !window.webContents.isLoading()) {
     const alerted = JSON.parse(sent || '{"needs":[]}').needs.map((need) => need.key);
@@ -160,13 +151,6 @@ function update(now = Date.now()) {
     if (needs.some((need) => !alerted.includes(need.key))) window.moveTop();
   }
   if (ring) window.webContents.send("chime");
-}
-
-function jumpToIde(folder) {
-  const shown = win32.focusIde(folder);
-  if (shown) return "";
-  log(failure(shown === null ? "IDE_NOT_FOUND" : "IDE_NOT_IN_FRONT"));
-  return shown === null ? "没有找到 Antigravity IDE 的窗口。" : "Windows 没让 IDE 显示到前面，请手动切过去。";
 }
 
 const handlers = {
@@ -182,35 +166,16 @@ const handlers = {
     update();
   },
   /** Resolves to what went wrong, for the user to read, or "". */
-  async jump(session) {
-    const about = store.about(session);
-    if (about?.source === "IDE") return jumpToIde(about.folder);
-    const shown = win32.focusTerminal(); // at once; finding the tab takes a moment
-    if (!shown) log(failure("TERMINAL_NOT_IN_FRONT"));
-    const tty = about?.tty ?? null;
-    if (tty === null) return "不知道这个会话在哪个标签页，请在终端里自己切换。";
-    try {
-      const window = await selectTab(tty);
-      if (!window) {
-        log(failure("TAB_NOT_FOUND"));
-        return "没有找到这个会话的标签页。";
-      }
-      if (inTerminal()) win32.focusTerminal(window); // unless the user has moved on meanwhile
-      return shown ? "" : "标签页已切好，但 Windows 没让终端显示到前面，请手动切过去。";
-    } catch (error) {
-      log(error);
-      return "切换标签页时出错，原因记在 overlay.log 里。";
-    }
-  },
+  jump: (session) => desktop.jump(store.about(session), (error) => log(typeof error === "string" ? failure(error) : error)),
   setInteractive: (value) => window.setIgnoreMouseEvents(!value, { forward: true }),
   setTyping(value) {
     if (value) {
-      win32.rememberForeground();
+      desktop.rememberForeground();
       window.setFocusable(true);
       window.setSkipTaskbar(true);
       window.focus();
     } else {
-      win32.restoreForeground();
+      desktop.restoreForeground();
       window.setFocusable(false);
     }
   },
@@ -343,6 +308,7 @@ function start() {
   });
   for (const [name, handler] of Object.entries(handlers)) ipcMain.handle(name, (_event, ...args) => handler(...args));
   settings = readSettings();
+  desktop.prepareApp(app);
   createWindow();
   createTray();
   for (const change of ["display-metrics-changed", "display-added", "display-removed"]) screen.on(change, place);
