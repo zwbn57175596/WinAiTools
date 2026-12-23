@@ -171,14 +171,15 @@ def _stop(payload, box, state, known, message, gemini) -> dict:
 def on_status(payload: dict, box: Mailbox, state: State) -> None:
     """agy runs this whenever its state changes. Reports what the hooks do not get to see."""
     before = state.read() or {}
+    idle = payload.get("agent_state") == "idle"
     now = {
+        "idle": idle,
         "conversation": _text(payload.get("conversation_id")),
         "mode": _text(payload.get("cycle_mode")),
         "pending": bool(payload.get("tool_confirmation_pending")),
         "queued": bool(payload.get("pending_input_count")),
     }
     state.write(now)
-    idle = payload.get("agent_state") == "idle"
     interrupted = idle and state.busy  # after Esc, or "no" at an approval, agy runs no Stop hook
     if interrupted:
         state.busy = False
@@ -197,6 +198,9 @@ def on_status(payload: dict, box: Mailbox, state: State) -> None:
         box.post_event({"kind": "start", **message, "title": _text(payload.get("conversation_title"))})
     if now["queued"]:
         box.cancel_replies(now["conversation"])  # the message typed in the terminal goes out once the Stop hook returns
+    if "idle" in changed and idle:  # agy kills a waiting hook on Esc, so its request is still there
+        box.cancel_replies(now["conversation"])
+        box.cancel_decisions(now["conversation"], lambda request: not request.get("agent"))
     if interrupted:
         box.post_event({"kind": "interrupted", **message})
     if "pending" in changed and now["pending"]:

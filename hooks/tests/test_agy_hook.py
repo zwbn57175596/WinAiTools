@@ -303,6 +303,14 @@ def test_an_interruption_is_noticed_once(box, app, update, seen):
     assert kinds(box) == ["interrupted"]
 
 
+def test_esc_takes_back_what_the_killed_hooks_were_waiting_for(box, app, update, seen):
+    # agy kills a waiting hook outright, so nobody else would remove its request.
+    for kind, agent in (("reply", ""), ("permission", ""), ("question", ""), ("permission", "sub1")):
+        (box.requests / f"{kind}-m1-{agent}0.json").write_text(json.dumps({"agent": agent}))
+    update(agent_state="idle")
+    assert names(box.requests) == ["permission-m1-sub10.json"]
+
+
 def test_an_idle_session_that_stopped_properly_was_not_interrupted(box, app, update):
     update(agent_state="idle")
     assert kinds(box) == []

@@ -38,3 +38,16 @@
 - 结论：窗口显示后不再隐藏。没有会话时页面是空的，全透明，鼠标直接穿过。
 - 关屏或待机也会触发（用户在 0.3.2 上遇到）：Chromium 的窗口遮挡检测在关屏时把接收点击的子窗口 `Chrome_RenderWidgetHostHWND` 藏起来，而 `backgroundThrottling: false` 时亮屏后不再显示它，和 `hide()` 是同一个原因。用 `IsWindowVisible` 看这个子窗口就能判断，不用动鼠标。
 - 给自己的窗口发 `WM_POWERBROADCAST`（`GUID_SESSION_DISPLAY_STATUS`，先 0 后 1）可以模拟关屏再亮屏。加上 `--disable-features=CalculateNativeWinOcclusion` 后，子窗口一直可见。
+
+## Antigravity 命令行（2026-12-23 和 24，agy 1.6.2，隔离环境加假模型）
+
+- 设 `modelProvider: "gemini"`、`GEMINI_API_KEY` 和 `GOOGLE_GEMINI_BASE_URL` 就能让 `agy` 连本机的假模型，不用登录。但这样没有 `auto` 模式，会退回默认审批模式，所以 **`auto` 还没测过**。
+- `PreToolUse` 在每次调用前都会触发，不说明会不会问用户。等待期间终端只显示"Running"。`auto_approve` 会直接放行，但遇到用户的"询问"规则仍会问，遇到"禁止"规则仍会拦。
+- 选择题只能用 `deny` 的理由把答案带给模型，终端显示成报错。真实模型会不会照做还没测。
+- `Stop` 钩子可以一直等（测过 36 秒，默认上限 30 秒要自己调大），返回 `{"decision": "continue", "reason": …}` 就继续。等待时用户在终端发的消息会排队，状态里出现 `pending_input_count`。
+- `Stop` 时主会话停了但子代理还在跑，`fullyIdle` 是假。这时不能等，否则子代理的汇报会被挡住。
+- 按 Esc、或在批准框选"否"：**没有 `Stop`**，等待中的钩子被直接杀掉（不是 SIGTERM，来不及删请求文件），状态变回 `idle`。所以由状态脚本来判断"已中断"并撤掉请求。
+- 没有结束事件。`/clear` 会在同一个进程里换会话编号。
+- `statusLine` 命令只在交互界面运行，每次状态变化都会跑，最多 0.3 秒一次。设 `stack_with_default: true` 并且什么都不输出，自带的状态栏不变。
+- 钩子和状态脚本的上级都是 `sh` → `agy`，终端编号能照常取到。上报一次约 0.1 秒。
+- 运行 `agy` 会触发它自动更新。

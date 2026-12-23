@@ -1,6 +1,6 @@
 # Antigravity CLI (agy) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Interactive `agy` sessions in WSL appear in the overlay, with alerts, replies, question picking and, where it is certain that agy would ask, approve / deny.
 
@@ -38,7 +38,7 @@
 - `load(gemini: Path, cwd: str) -> Settings`; `Settings(permission: str, allow: list[str], ask: list[str], deny: list[str])`, a dataclass. `permission` is `toolPermission`, default `"request-review"`. Raises `ValueError` on unreadable JSON; a missing file counts as empty.
 - `will_ask(tool: str, args: dict, mode: str, settings: Settings) -> bool`; `mode` is the status line's `cycle_mode` or `""`.
 
-- [ ] **Step 1: Failing tests.** `will_ask` for `run_command` with these allow / ask / deny rules:
+- [x] **Step 1: Failing tests.** `will_ask` for `run_command` with these allow / ask / deny rules:
 
 | rules | command | result |
 |---|---|---|
@@ -56,9 +56,9 @@
 
   MCP: `call_mcp_tool` with `ServerName`/`ToolName`, and `mcp_<server>_<tool>`: True without rules, False with `mcp(s/t)`, `mcp(s/*)` or `mcp(*)` in any list. `read_file`, `write_file`, `edit_file`, `ask_question`, `search_web`: always False.
   `load`: the three places are merged; a project file counts when it is `default-cli-project.json` or its text contains `cwd`; broken JSON raises `ValueError`; rules that are not strings or lists are ignored.
-- [ ] **Step 2:** `pytest hooks/tests/test_agy_rules.py -q` → fails (no module).
-- [ ] **Step 3: Implement.** Split with `shlex.shlex(posix=True, punctuation_chars=";&|<>()")` and `whitespace_split`. A command containing any of `` ` $( <( >( { newline < > ( ) `` or a single `&` is *opaque*: only an allow rule equal to the whole line, or a `regex:` rule matching the whole line, covers it. Ask and deny rules match generously: as a prefix of any segment, or anywhere in the raw text when opaque.
-- [ ] **Step 4:** tests pass. **Step 5:** commit `feat: tell which agy commands would prompt`.
+- [x] **Step 2:** `pytest hooks/tests/test_agy_rules.py -q` → fails (no module).
+- [x] **Step 3: Implement.** Split with `shlex.shlex(posix=True, punctuation_chars=";&|<>()")` and `whitespace_split`. A command containing any of `` ` $( <( >( { newline < > ( ) `` or a single `&` is *opaque*: only an allow rule equal to the whole line, or a `regex:` rule matching the whole line, covers it. Ask and deny rules match generously: as a prefix of any segment, or anywhere in the raw text when opaque.
+- [x] **Step 4:** tests pass. **Step 5:** commit `feat: tell which agy commands would prompt`.
 
 ### Task 2: The agy hook
 
@@ -70,7 +70,7 @@
 - `on_hook(payload, box, state, gemini) -> dict` (the JSON to print), `on_status(payload, box, state) -> None`.
 - Every message: `session` = `rootConversationId`, `agent` = `conversationId` when it differs, `source: "agy"`, `cwd`, `tty`. Questions and permissions also carry `blocking: true`.
 
-- [ ] **Step 1: Failing tests**, using the `box` and `app` fixtures:
+- [x] **Step 1: Failing tests**, using the `box` and `app` fixtures:
   - no state → `{}` and no files, for every event; overlay not alive → `{}`, state still written by `on_status`.
   - `PreInvocation` with `invocationNum` 0 on the main session posts `prompt` and cancels replies; later ones post nothing; subagents post nothing.
   - `PreToolUse run_command` posts `tool` with text `toolSummary` or the command; `write_file` gives `写入 a.txt`.
@@ -82,8 +82,8 @@
   - `on_status`: pending appears → `attention` (`reason: "permission_prompt"`, `在等你批准`), once; disappears while working → `tool` with empty text, while idle → `cleared`; `pending_input_count` appears → replies cancelled; idle while busy → `interrupted` once; another `conversation_id` → `end` for the old, `start` for the new one.
   - `watch` posts `end` for the last conversation and clears the state once the process is gone (real child process).
   - the script as a process: broken stdin → prints `{}`, exit 0; SIGTERM while waiting removes the request.
-- [ ] **Step 2:** run, fails. **Step 3:** implement. `on_status` starts the watcher with `Popen(start_new_session=True)` and closed standard streams when it first sees a process. State lives in `~/.local/share/winaitools/agy/`.
-- [ ] **Step 4:** `pytest hooks/tests -q` passes. **Step 5:** commit `feat: report agy sessions to the overlay`.
+- [x] **Step 2:** run, fails. **Step 3:** implement. `on_status` starts the watcher with `Popen(start_new_session=True)` and closed standard streams when it first sees a process. State lives in `~/.local/share/winaitools/agy/`.
+- [x] **Step 4:** `pytest hooks/tests -q` passes. **Step 5:** commit `feat: report agy sessions to the overlay`.
 
 ### Task 3: The overlay understands agy sessions
 
@@ -91,11 +91,11 @@
 
 **Interfaces — Produces:** rows carry `source` (`""` or `"agy"`); new event kind `cleared` with `background: boolean`.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - store: `source` reaches the row; `cleared` removes a `permission_prompt` alert and released cards but keeps any other alert, and leaves the row `busy` with `后台任务还在跑` when `background`, else `done`; an agy session whose reply request is dropped is still listed after `ORPHAN_AFTER` (its `end` always comes), a Claude session is not.
   - view: a row with `source: "agy"` shows a `.tag` reading `agy` in the list and in the detail head; others have none.
   - main: a `blocking` permission is released at once when the terminal is in front, and also when the terminal comes to the front later; a permission without `blocking` is not; replies are not.
-- [ ] **Step 2:** `npm --prefix app test` → the new ones fail. **Step 3:** implement. **Step 4:** all pass. **Step 5:** commit `feat: show agy sessions and hand waiting prompts back to the terminal`.
+- [x] **Step 2:** `npm --prefix app test` → the new ones fail. **Step 3:** implement. **Step 4:** all pass. **Step 5:** commit `feat: show agy sessions and hand waiting prompts back to the terminal`.
 
 ### Task 4: Installing the hooks
 
@@ -104,13 +104,13 @@
 **Interfaces — Produces:** `python3 hooks/install.py <install|uninstall|status> [claude|agy]`, default `claude`. For agy, `status` may also answer `unavailable` (no `~/.local/bin/agy`, `agy` on PATH, or `~/.gemini/antigravity-cli`).
 `install_agy.install(gemini, home)`, `uninstall(gemini, home)`, `status(gemini, home)`.
 
-- [ ] **Step 1: Failing tests**
-  - install adds the group `winaitools` to `config/hooks.json` with SessionStart, PreInvocation, PostToolUse (5 s), PreToolUse (7230 s), Stop (43230 s), and `statusLine` with `stack_with_default: true`; everything else in both files is unchanged and backed up; a second install changes nothing.
+- [x] **Step 1: Failing tests**
+  - install adds the group `winaitools` to `config/hooks.json` with PreInvocation, PostToolUse (5 s), PreToolUse (7230 s), Stop (43230 s), and `statusLine` with `stack_with_default: true`; everything else in both files is unchanged and backed up; a second install changes nothing.
   - an own `statusLine` → `title` is used; both taken → exits with a message and changes neither file; broken JSON → the same.
   - uninstall removes only ours and restores the original content; a `statusLine` the user set afterwards stays.
   - commands start with `test ! -f <script> ||`.
   - uninstalling one agent keeps `hooks/*.py` and `config.json` while the other is connected; uninstalling the last removes them.
-- [ ] **Step 2:** fails. **Step 3:** implement; `FILES` gains the two agy files. **Step 4:** `pytest hooks/tests -q` passes. **Step 5:** commit `feat: install the hooks for agy`.
+- [x] **Step 2:** fails. **Step 3:** implement; `FILES` gains the two agy files. **Step 4:** `pytest hooks/tests -q` passes. **Step 5:** commit `feat: install the hooks for agy`.
 
 ### Task 5: Connecting from the overlay
 
@@ -118,15 +118,15 @@
 
 **Interfaces — Produces:** `new Connection(folder, exec, agent = "claude")`; settings keys `agyAsked`, `agyConnected`, `agyChecked`.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - `Connection` passes `agy` as the last argument and accepts `unavailable`.
   - first start with agy present asks `要连接 WSL 里的 Antigravity（agy）吗？`; "later" is remembered; `unavailable` asks nothing and is not checked again until the version changes; tray items `连接 Antigravity` / `断开 Antigravity` work and leave Claude Code alone.
   - an update refreshes both; an ordinary start touches WSL for neither; a failing agy check shows no dialog; `--uninstall` disconnects both.
-- [ ] **Steps 2–5:** fail, implement, `npm --prefix app test` passes, commit `feat: connect Antigravity from the overlay`.
+- [x] **Steps 2–5:** fail, implement, `npm --prefix app test` passes, commit `feat: connect Antigravity from the overlay`.
 
 ### Task 6: Try it with the real agy, document, release
 
-- [ ] **Step 1:** In an isolated HOME with the fake model and a separate overlay folder, install with `install.py install agy`, then walk every row of the spec's table: status, stop and reply, question, approve, deny, allow rule, ask rule, Esc, subagent, `/clear`, quit, `agy -p`, overlay closed. Compare what the store shows after each.
-- [ ] **Step 2:** Record the findings in `docs/spikes.md`; update `CLAUDE.md` (architecture, commands) and `TODO.md`.
-- [ ] **Step 3:** Set the version to 0.4.0, run both suites, `scripts/build-installer.sh`, install, check that the overlay runs and that Claude Code sessions still work.
+- [x] **Step 1:** In an isolated HOME with the fake model and a separate overlay folder, install with `install.py install agy`, then walk every row of the spec's table: status, stop and reply, question, approve, deny, allow rule, ask rule, Esc, subagent, `/clear`, quit, `agy -p`, overlay closed. Compare what the store shows after each.
+- [x] **Step 2:** Record the findings in `docs/spikes.md`; update `CLAUDE.md` (architecture, commands) and `TODO.md`.
+- [x] **Step 3:** Set the version to 0.4.0, run both suites, `scripts/build-installer.sh`, install, check that the overlay runs and that Claude Code sessions still work.
 - [ ] **Step 4:** Commit; the user tries it with a signed-in agy.
