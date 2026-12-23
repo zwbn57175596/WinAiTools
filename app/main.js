@@ -14,6 +14,7 @@ const POLL_EVERY = 250;
 const BEAT_EVERY = 5000;
 const LOG_AGAIN_AFTER = 10 * 60_000;
 const TERMINAL = "windowsterminal.exe";
+const HOMES = { IDE: "antigravity ide.exe" }; // where sessions of a source run, unless in the terminal
 const ACTIONS = new Set(["allow", "deny", "answer", "reply", "release"]);
 const LOGIN_ITEM = { path: process.execPath, args: app.isPackaged ? [] : [`"${app.getAppPath()}"`] };
 const SETTINGS = path.join(HOME, "settings.json");
@@ -49,7 +50,7 @@ let lastPoll = Date.now();
 let quitting = false;
 let healthy = true; // whether the last tick got all the way to the window
 const toRelease = new Set(); // requests that belong in the terminal
-const blocking = new Set(); // requests the terminal cannot show until we let go of them
+const blocking = new Map(); // requests that cannot be seen where they came from until we let go of them → source
 const logged = new Map(); // error → when it was last written
 
 /** Where something went wrong, never what the sessions were saying. */
@@ -97,12 +98,17 @@ function inTerminal() {
   return win32.foregroundExe() === TERMINAL;
 }
 
+/** Whether the user is looking at the program that sessions of this source run in. */
+function inFront(source) {
+  return win32.foregroundExe() === (HOMES[source] ?? TERMINAL);
+}
+
 function onRequest(request) {
   const now = Date.now();
   store.request(request, now);
   // While our hook waits the terminal does not show the question, so give it back to a user who is right there.
-  if (request.type === "question" && inTerminal()) toRelease.add(request.id);
-  if (request.blocking) blocking.add(request.id);
+  if (request.type === "question" && inFront(request.source)) toRelease.add(request.id);
+  if (request.blocking) blocking.set(request.id, request.source);
 }
 
 function onDrop(id) {
@@ -118,7 +124,7 @@ function tick() {
   lastPoll = now;
   try {
     mailbox.poll(awake);
-    if (blocking.size && inTerminal()) for (const id of blocking) toRelease.add(id);
+    for (const [id, source] of blocking) if (inFront(source)) toRelease.add(id);
     for (const id of toRelease) {
       if (!mailbox.answer(id, "release")) continue; // tried again on the next tick
       toRelease.delete(id);
@@ -142,7 +148,7 @@ function update(now = Date.now()) {
   if (window.isDestroyed()) throw new Error("the window is gone");
   const view = { ...store.view(now), autoHide: Boolean(settings.autoHide) };
   const { needs } = view;
-  const ring = chime.tick({ needs, quiet: muted || (needs.length > 0 && inTerminal()) }, now);
+  const ring = chime.tick({ needs: needs.map(({ key, source }) => ({ key, quiet: inFront(source) })), quiet: muted }, now);
   const json = JSON.stringify(view);
   if (json !== sent && !window.webContents.isLoading()) {
     const alerted = JSON.parse(sent || '{"needs":[]}').needs.map((need) => need.key);
@@ -154,6 +160,13 @@ function update(now = Date.now()) {
     if (needs.some((need) => !alerted.includes(need.key))) window.moveTop();
   }
   if (ring) window.webContents.send("chime");
+}
+
+function jumpToIde(folder) {
+  const shown = win32.focusIde(folder);
+  if (shown) return "";
+  log(failure(shown === null ? "IDE_NOT_FOUND" : "IDE_NOT_IN_FRONT"));
+  return shown === null ? "没有找到 Antigravity IDE 的窗口。" : "Windows 没让 IDE 显示到前面，请手动切过去。";
 }
 
 const handlers = {
@@ -170,9 +183,11 @@ const handlers = {
   },
   /** Resolves to what went wrong, for the user to read, or "". */
   async jump(session) {
+    const about = store.about(session);
+    if (about?.source === "IDE") return jumpToIde(about.folder);
     const shown = win32.focusTerminal(); // at once; finding the tab takes a moment
     if (!shown) log(failure("TERMINAL_NOT_IN_FRONT"));
-    const tty = store.tty(session);
+    const tty = about?.tty ?? null;
     if (tty === null) return "不知道这个会话在哪个标签页，请在终端里自己切换。";
     try {
       const window = await selectTab(tty);

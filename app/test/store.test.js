@@ -322,17 +322,17 @@ test("messy input does not break the view", () => {
 
 test("the latest message says which terminal a session is in", () => {
   const s = new Store();
-  assert.equal(s.tty("s1"), null);
+  assert.equal(s.about("s1")?.tty ?? null, null);
   s.event(ev("start", { tty: 0 }), 0);
-  assert.equal(s.tty("s1"), 0);
+  assert.equal(s.about("s1")?.tty ?? null, 0);
   s.request({ ...reply(), tty: 3 }, 1); // resumed in another tab
-  assert.equal(s.tty("s1"), 3);
+  assert.equal(s.about("s1")?.tty ?? null, 3);
   s.event(ev("prompt", { tty: null }), 2); // resumed outside Windows Terminal
-  assert.equal(s.tty("s1"), null);
+  assert.equal(s.about("s1")?.tty ?? null, null);
   for (const bad of [undefined, "4", -1, 1.5]) {
     s.event(ev("prompt", { tty: 5 }), 3);
     s.event(ev("prompt", { tty: bad }), 4);
-    assert.equal(s.tty("s1"), null);
+    assert.equal(s.about("s1")?.tty ?? null, null);
   }
 });
 
@@ -378,4 +378,30 @@ test("an agy session stays listed after its reply hook ends, because its end is 
     s.dropRequest(reply().id, 2);
     assert.equal(s.view(5 * MIN).rows.length, rows, source);
   }
+});
+
+const ide = (kind, extra = {}) => ev(kind, { source: "IDE", tty: null, ...extra });
+
+test("an IDE conversation that is done leaves after 30 quiet minutes, one that needs the user or works does not", () => {
+  const s = new Store();
+  s.event(ide("stop", { session: "done", text: "做完了。" }), 0);
+  s.event(ide("stop", { session: "asks", text: "要提交吗？" }), 0);
+  s.event(ide("prompt", { session: "works" }), 0);
+  s.event(agy("stop", { session: "terminal", text: "做完了。" }), 0);
+  const listed = (now) => s.view(now).rows.map((r) => r.session).sort();
+  assert.deepEqual(listed(30 * MIN - 1), ["asks", "done", "terminal", "works"]);
+  assert.deepEqual(listed(30 * MIN), ["asks", "terminal", "works"]);
+  s.dismiss("asks", 40 * MIN);
+  assert.deepEqual(listed(41 * MIN), ["asks", "terminal", "works"]); // time to change one's mind
+  assert.deepEqual(listed(70 * MIN), ["terminal", "works"]);
+  s.event(ide("prompt", { session: "done" }), 80 * MIN);
+  assert.deepEqual(listed(80 * MIN), ["done", "terminal", "works"]);
+});
+
+test("where a session runs is known, also for its alerts", () => {
+  const s = new Store();
+  s.event(ide("stop", { text: "要提交吗？" }), 0);
+  assert.deepEqual(s.about("s1"), { source: "IDE", tty: null, folder: "proj" });
+  assert.deepEqual(s.view(1).needs.map((need) => need.source), ["IDE"]);
+  assert.equal(s.about("gone"), null);
 });

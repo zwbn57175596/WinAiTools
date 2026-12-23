@@ -180,7 +180,7 @@ function revealHidden(text) {
     (char) => `⟨U+${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
 }
 
-function drawPermission({ card, level, session }) {
+function drawPermission({ card, level, session, source }) {
   const decide = [
     action("允许一次", () => send(card, "allow"), "main"),
     action("拒绝", () => send(card, "deny")),
@@ -190,11 +190,11 @@ function drawPermission({ card, level, session }) {
   return [
     el("div", { textContent: `想使用 ${card.tool}` }),
     el("pre", { className: "body", textContent: revealHidden(card.detail) }),
-    el("div", { className: "actions" }, ...decide, toTerminal(card, session), ...dismissal(level)),
+    el("div", { className: "actions" }, ...decide, handBack(card, session, source), ...dismissal(level)),
   ];
 }
 
-function drawQuestion({ card, level, session }) {
+function drawQuestion({ card, level, session, source }) {
   const chosen = new Map(card.questions.map(({ question }) => [question, new Set()]));
   const submit = action("提交", () => {
     const answers = {};
@@ -221,10 +221,10 @@ function drawQuestion({ card, level, session }) {
     return el("div", { className: "question" }, el("p", { textContent: multiSelect ? `${question}（可多选）` : question }), ...buttons);
   });
   return [el("div", { className: "body" }, ...blocks),
-    el("div", { className: "actions" }, submit, toTerminal(card, session), ...dismissal(level))];
+    el("div", { className: "actions" }, submit, handBack(card, session, source), ...dismissal(level))];
 }
 
-function drawReply({ card, level, session }) {
+function drawReply({ card, level, session, source }) {
   const box = el("textarea", { placeholder: "回复（Enter 发送，Shift+Enter 换行）", value: drafts.get(session) ?? "" });
   const reply = () => {
     const text = box.value.trim();
@@ -242,20 +242,25 @@ function drawReply({ card, level, session }) {
     }
   });
   return [el("div", { className: "body", textContent: card.text || "已完成" }), box,
-    el("div", { className: "actions" }, action("发送", reply, "main"), action("跳到终端", () => jump(session)), ...dismissal(level))];
+    el("div", { className: "actions" }, action("发送", reply, "main"), action(`跳到${home(source)}`.trim(), () => jump(session)), ...dismissal(level))];
 }
 
-function drawPlain({ text, level, session }) {
+function drawPlain({ text, level, session, source }) {
   return [el("div", { className: "body", textContent: text }),
-    el("div", { className: "actions" }, action("跳到终端", () => jump(session)), ...dismissal(level))];
+    el("div", { className: "actions" }, action(`跳到${home(source)}`.trim(), () => jump(session)), ...dismissal(level))];
 }
 
 function action(label, onclick, className = "") {
   return el("button", { textContent: label, onclick, className });
 }
 
-function toTerminal(card, session) {
-  return action("去终端处理", () => {
+/** What a session runs in, as part of a button's label. */
+function home(source) {
+  return source === "IDE" ? " IDE " : "终端";
+}
+
+function handBack(card, session, source) {
+  return action(`去${home(source)}处理`, () => {
     send(card, "release");
     jump(session);
   });
@@ -269,7 +274,7 @@ async function send(card, kind, extra = {}) {
   const sent = await overlay.answer(card.id, kind, extra);
   if (sent) stopTyping();
   else if (!document.querySelector(".notice")) {
-    $("detail").append(el("div", { className: "notice", textContent: "这个请求已经失效或没有送达。可以再点一次，不行就到终端里处理。" }));
+    $("detail").append(el("div", { className: "notice", textContent: "这个请求已经失效或没有送达。可以再点一次，不行就到会话里处理。" }));
   }
   return sent;
 }

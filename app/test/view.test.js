@@ -460,3 +460,12 @@ test("a long project name does not push the agent's name out", async () => {
   const what = await page.locator("#list .what").boundingBox();
   assert.ok(tag.width > 15 && tag.x + tag.width <= what.x, JSON.stringify([tag, what]));
 });
+
+test("an IDE conversation names the IDE on its buttons", async () => {
+  await openCard(question, { source: "IDE" });
+  assert.equal(await button("去 IDE 处理").count(), 1);
+  await push(view(row({ source: "IDE", text: "在等你处理" })));
+  await page.locator("#list .open").click();
+  await button("跳到 IDE").click();
+  assert.deepEqual(await calls("jump"), [["s1"]]);
+});

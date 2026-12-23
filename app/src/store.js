@@ -3,6 +3,8 @@ const { isQuestion, lastParagraph } = require("./question");
 const STALE_AFTER = 30 * 60_000;
 const FORGET_AFTER = 24 * 60 * 60_000;
 const ORPHAN_AFTER = 60_000;
+const IDE = "IDE"; // conversations there are never closed, so a finished one has to leave by itself
+const LEAVE_AFTER = 30 * 60_000;
 const LEVEL_ORDER = { need: 0, busy: 1, done: 2, stale: 3 };
 
 const projectOf = (cwd) => cwd.split("/").filter(Boolean).at(-1) ?? "未知项目";
@@ -100,20 +102,23 @@ class Store {
     const s = this.#sessions.get(session);
     if (!s) return;
     const text = this.#need(s)?.text ?? s.text;
+    s.seen = now;
     s.alert = null;
     for (const card of s.cards) card.dismissed = true;
     this.#activity(s, "done", text, now);
   }
 
-  /** The n of the /dev/pts/n the session runs in, or null if it is not in a Windows Terminal tab. */
-  tty(session) {
-    return this.#sessions.get(session)?.tty ?? null;
+  /** Where a session runs, or null. tty is the n of its /dev/pts/n, null if it is not in a Windows Terminal tab. */
+  about(session) {
+    const s = this.#sessions.get(session);
+    return s ? { source: s.source, tty: s.tty, folder: s.cwd ? projectOf(s.cwd) : "" } : null;
   }
 
   view(now) {
     for (const s of this.#sessions.values()) {
       const orphaned = s.orphanSince !== null && s.level !== "busy" && now - s.orphanSince >= ORPHAN_AFTER;
-      if (orphaned || now - s.seen >= FORGET_AFTER) this.#sessions.delete(s.id);
+      const left = s.source === IDE && s.level === "done" && !this.#need(s) && now - s.seen >= LEAVE_AFTER;
+      if (orphaned || left || now - s.seen >= FORGET_AFTER) this.#sessions.delete(s.id);
     }
     const inOrder = [...this.#sessions.values()].map((s) => this.#row(s, now));
     const rows = [...inOrder].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] || (a.level === "need" ? a.since - b.since : 0));
@@ -125,7 +130,7 @@ class Store {
         ? { session: first.session, project: first.label, text: first.text, since: first.since, more: waiting.length - 1 }
         : null,
       rows,
-      needs: waiting.map((row) => ({ key: this.#need(this.#sessions.get(row.session)).key })),
+      needs: waiting.map((row) => ({ key: this.#need(this.#sessions.get(row.session)).key, source: row.source })),
     };
   }
 

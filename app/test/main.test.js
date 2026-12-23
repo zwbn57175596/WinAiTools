@@ -16,7 +16,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   prepare?.(root);
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
 
-  const world = { root, home, focused: [], focusable: true, tabs: [], tabWindow: 0, windows: [], switches: {}, quits: 0, exe, wsl: [], agy: [], dialogs: [], login: [], menu: null };
+  const world = { root, home, focused: [], ideFocused: [], focusable: true, ide: true, tabs: [], tabWindow: 0, windows: [], switches: {}, quits: 0, exe, wsl: [], agy: [], dialogs: [], login: [], menu: null };
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   class Connection {
     #agent;
@@ -56,7 +56,8 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
     dialog: { showMessageBox: async (options) => { world.dialogs.push(options); return { response: choose }; } }, nativeImage: { createFromBitmap: () => ({}) },
     powerMonitor: new EventEmitter(), ipcMain: { handle: (name, fn) => { (world.ipc ??= {})[name] = (...args) => fn({}, ...args); } },
     screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1536 } }) }) };
-  const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: (window) => { world.focused.push(window ?? "any"); return world.focusable; } };
+  const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: (window) => { world.focused.push(window ?? "any"); return world.focusable; },
+    focusIde: (folder) => { world.ideFocused.push(folder); return world.ide; } };
   const tabs = { selectTab: async (tty) => {
     world.tabs.push(tty);
     if (world.tabWindow instanceof Error) throw world.tabWindow;
@@ -284,6 +285,45 @@ test("a jump reports a terminal that Windows keeps in the background", async (t)
   assert.match(await w.ipc.jump("s1"), /前面/);
   assert.deepEqual(w.tabs, [2]); // the tab is right once the user gets there
   assert.match(fs.readFileSync(path.join(w.home, "WinAiTools", "overlay.log"), "utf8"), /TERMINAL_NOT_IN_FRONT/);
+});
+
+const IDE = { session: "s1", cwd: "/w/p", source: "IDE", tty: null };
+
+test("jumping to an IDE conversation shows the window of its project, not the terminal", async (t) => {
+  const w = await launch(t);
+  w.put("events/1.json", { kind: "start", ...IDE });
+  t.mock.timers.tick(250);
+  assert.equal(await w.ipc.jump("s1"), "");
+  assert.deepEqual([w.ideFocused, w.focused, w.tabs], [["p"], [], []]);
+  w.ide = false;
+  assert.match(await w.ipc.jump("s1"), /前面/);
+  w.ide = null;
+  assert.match(await w.ipc.jump("s1"), /没有找到/);
+  assert.match(fs.readFileSync(path.join(w.home, "WinAiTools", "overlay.log"), "utf8"), /IDE_NOT_IN_FRONT[^]*IDE_NOT_FOUND/);
+});
+
+test("a question goes back to the program it came from, and only to that one", async (t) => {
+  for (const [source, elsewhere, home] of [["IDE", "windowsterminal.exe", "antigravity ide.exe"], ["agy", "antigravity ide.exe", "windowsterminal.exe"]]) {
+    const w = await launch(t, { exe: elsewhere });
+    w.put("requests/question-s1-0000aaaa.json", { ...question, source, blocking: true });
+    t.mock.timers.tick(500);
+    assert.deepEqual(answered(w), []);
+    w.exe = home;
+    t.mock.timers.tick(250);
+    assert.deepEqual(answered(w), ["release"]);
+    t.mock.timers.reset();
+  }
+});
+
+test("the chime is quiet only for the program in front", async (t) => {
+  const w = await launch(t, { exe: "antigravity ide.exe" });
+  const rings = () => w.windows[0].sent.filter(([name]) => name === "chime").length;
+  w.put("events/1.json", { kind: "attention", ...IDE, text: "在等你处理", reason: "permission_prompt" });
+  t.mock.timers.tick(500);
+  assert.equal(rings(), 0);
+  w.put("events/2.json", { kind: "failure", session: "s2", cwd: "/w/q", text: "x" });
+  t.mock.timers.tick(500);
+  assert.equal(rings(), 1);
 });
 
 const SETTINGS = (w) => path.join(w.home, "WinAiTools", "settings.json");

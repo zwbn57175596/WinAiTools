@@ -39,3 +39,8 @@ test("a handled alert stops, and a new one starts over", () => {
   const at = (t) => ({ needs: t < 50 ? need("a") : t < 200 ? [] : need("b"), quiet: false });
   assert.deepEqual(ring(new Chime(), 0, 600, at), [0, 200, 320]);
 });
+
+test("an alert the user is looking at does not silence the others", () => {
+  const at = (t) => ({ needs: [{ key: "a", quiet: true }, ...(t < 30 ? [] : [{ key: "b", quiet: false }])], quiet: false });
+  assert.deepEqual(ring(new Chime(), 0, 200, at), [30, 150]);
+});
