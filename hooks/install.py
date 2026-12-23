@@ -1,7 +1,7 @@
-"""Add or remove the overlay's hooks in Claude Code's user settings.
+"""Add or remove the overlay's hooks in Claude Code's user settings, or in those of Antigravity's CLI.
 
-Usage: python3 hooks/install.py <install|uninstall|status>
-Only touches entries whose command runs our own hook script.
+Usage: python3 hooks/install.py <install|uninstall|status> [claude|agy]
+Only touches entries whose command runs our own hook script. Both agents share the installed scripts.
 """
 
 import copy
@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent
-FILES = ("overlay_hook.py", "overlay_ipc.py")
+FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_rules.py")
 MARKER = "winaitools/hooks/overlay_hook.py"
 SETTINGS = Path.home() / ".claude" / "settings.json"
 HOME = Path.home() / ".local" / "share" / "winaitools"
@@ -40,11 +40,30 @@ ENTRIES = [
 def install(settings: Path, home: Path, overlay_dir: Path) -> Path | None:
     """Returns the backup path, or None when there was nothing to back up or change."""
     before = _load(settings)
+    copy_files(home, overlay_dir)
+    return save(settings, before, _with_ours(before, home))
+
+
+def copy_files(home: Path, overlay_dir: Path) -> None:
     (home / "hooks").mkdir(parents=True, exist_ok=True)
     for name in FILES:
         shutil.copyfile(SOURCE / name, home / "hooks" / name)
     (home / "config.json").write_text(_config(overlay_dir), encoding="utf-8")
-    return _save(settings, before, _with_ours(before, home))
+
+
+def files_current(home: Path, overlay_dir: Path) -> bool:
+    try:
+        return (home / "config.json").read_text(encoding="utf-8") == _config(overlay_dir) and all(
+            (home / "hooks" / name).read_bytes() == (SOURCE / name).read_bytes() for name in FILES)
+    except OSError:
+        return False
+
+
+def remove_files(home: Path) -> None:
+    shutil.rmtree(home / "hooks", ignore_errors=True)
+    (home / "config.json").unlink(missing_ok=True)
+    if home.is_dir() and not any(home.iterdir()):
+        home.rmdir()
 
 
 def status(settings: Path, home: Path, overlay_dir: Path) -> str:
@@ -52,15 +71,7 @@ def status(settings: Path, home: Path, overlay_dir: Path) -> str:
     data = _load(settings)
     if _without_ours(data) == data:
         return "absent"
-    try:
-        current = (
-            _with_ours(data, home) == data
-            and (home / "config.json").read_text(encoding="utf-8") == _config(overlay_dir)
-            and all((home / "hooks" / name).read_bytes() == (SOURCE / name).read_bytes() for name in FILES)
-        )
-    except OSError:
-        current = False
-    return "connected" if current else "outdated"
+    return "connected" if _with_ours(data, home) == data and files_current(home, overlay_dir) else "outdated"
 
 
 def _config(overlay_dir: Path) -> str:
@@ -82,13 +93,11 @@ def _with_ours(data: dict, home: Path) -> dict:
     return data
 
 
-def uninstall(settings: Path, home: Path) -> Path | None:
+def uninstall(settings: Path, home: Path, keep_files: bool = False) -> Path | None:
     before = _load(settings)
-    backup = _save(settings, before, _without_ours(before))
-    shutil.rmtree(home / "hooks", ignore_errors=True)
-    (home / "config.json").unlink(missing_ok=True)
-    if home.is_dir() and not any(home.iterdir()):
-        home.rmdir()
+    backup = save(settings, before, _without_ours(before))
+    if not keep_files:
+        remove_files(home)
     return backup
 
 
@@ -110,11 +119,19 @@ def _without_ours(data: dict) -> dict:
     return data
 
 
-def _load(settings: Path) -> dict:
-    if not settings.exists():
+def read_object(path: Path) -> dict:
+    """Raises ValueError if the file holds anything but a JSON object."""
+    if not path.exists():
         return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("最外层应该是一个对象")
+    return data
+
+
+def _load(settings: Path) -> dict:
     try:
-        data = json.loads(settings.read_text(encoding="utf-8"))
+        data = read_object(settings)
         for groups in data.get("hooks", {}).values():
             if not isinstance(groups, list):
                 raise TypeError("hooks 下的每个事件都应该是列表")
@@ -126,7 +143,7 @@ def _load(settings: Path) -> dict:
         sys.exit(f"{settings} 的内容看不懂，没有做任何改动：{error!r}")
 
 
-def _save(settings: Path, before: dict, after: dict) -> Path | None:
+def save(settings: Path, before: dict, after: dict) -> Path | None:
     if after == before:
         return None
     target = settings.resolve()
@@ -144,24 +161,40 @@ def _save(settings: Path, before: dict, after: dict) -> Path | None:
     return backup
 
 
-def windows_overlay_dir() -> Path:
+def overlay_dir() -> Path:
+    if "WINAITOOLS_OVERLAY_DIR" in os.environ:  # for trying things out next to a running overlay
+        return Path(os.environ["WINAITOOLS_OVERLAY_DIR"])
     local = subprocess.run(["cmd.exe", "/c", "echo %LOCALAPPDATA%"], cwd="/mnt/c", capture_output=True, text=True, check=True).stdout.strip()
     root = subprocess.run(["wslpath", "-u", local], capture_output=True, text=True, check=True).stdout.strip()
     return Path(root) / "WinAiTools" / "overlay"
 
 
 def main() -> None:
-    action = sys.argv[1] if len(sys.argv) == 2 else ""
+    import install_agy
+
+    action, agent = (sys.argv[1:] + ["claude"])[:2] if len(sys.argv) in (2, 3) else ("", "")
+    agents = {"claude": (sys.modules[__name__], SETTINGS), "agy": (install_agy, install_agy.GEMINI)}
+    if agent not in agents:
+        sys.exit(__doc__)
+    ours, place = agents[agent]
     if action == "status":
-        print(status(SETTINGS, HOME, windows_overlay_dir()))
+        print(ours.status(place, HOME, overlay_dir()))
         return
     if action == "install":
-        backup = install(SETTINGS, HOME, windows_overlay_dir())
+        backup = ours.install(place, HOME, overlay_dir())
     elif action == "uninstall":
-        backup = uninstall(SETTINGS, HOME)
+        [other] = [agents[name] for name in agents if name != agent]
+        backup = ours.uninstall(place, HOME, keep_files=_in_use(*other))
     else:
         sys.exit(__doc__)
     print(f"完成。原配置备份在 {backup}" if backup else "完成，配置没有变化。")
+
+
+def _in_use(other, place: Path) -> bool:
+    try:
+        return other.status(place, HOME, Path()) in ("connected", "outdated")
+    except SystemExit:
+        return True  # its settings cannot be read, so its hooks may still be there
 
 
 if __name__ == "__main__":
