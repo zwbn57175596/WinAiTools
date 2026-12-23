@@ -54,7 +54,7 @@
 - **只在交互会话里等待**：状态脚本只有交互界面才会运行，它按 `agy` 进程号留下状态文件。没有状态文件时，钩子什么都不做。IDE 和 `agy -p` 因此不受影响，也不会被卡住。
 - **送回结果**：批准用 `auto_approve`，拒绝用 `deny`；选择题用 `deny` 加上写着答案的理由；回复用 `Stop` 钩子的 `decision: "continue"`。
 - **会话结束**：`agy` 没有结束事件。每个会话留一个很小的后台进程，等 `agy` 退出后发一条"结束"。
-- **不拖慢 `agy`**：它的钩子不能异步。只报状态的钩子先返回，再在后台写消息。
+- **不拖慢 `agy`**：它的钩子不能异步，但实测上报一次约 0.1 秒，直接写就行。放到后台只能省约 30 毫秒，还可能让消息乱序。
 - **安装**：`install.py` 在 `~/.gemini/config/hooks.json` 里加一个名为 `winaitools` 的分组，在 `~/.gemini/antigravity-cli/settings.json` 里加 `statusLine`，改动前先备份，断开时只删自己的。用户已有 `statusLine` 就改用 `title`；两个都被占用就都不动，这时没有状态文件，不接管任何操作，并在连接时说明。
 - **连接**：和 Claude Code 分开。发现装了 `agy` 时问一次"要不要连接"，托盘菜单里可以随时连接或断开。
 
@@ -87,12 +87,17 @@
 - 状态脚本不输出内容时，自带的状态栏照常显示；`agy -p` 会触发钩子。
 - 钩子里能取到 `/dev/pts` 编号，和 Claude Code 一样。
 
-**还没测，开发时先验证：**
-- 登录后的 `auto` 模式，以及真实模型收到"被拒绝的答案"后会不会照做。这两项需要用户登录 `agy`。
-- 从会话记录文件里取最后一段话。
-- 子代理的操作怎么和主会话区分。
-- 接口报错和按 Esc 中断时，`Stop` 给出的原因。
-- "项目"和"共享"两级权限规则存在哪里。读不到时只会多弹。
+2026-12-24 写计划前又测了：
+- 会话记录是 JSONL，`Stop` 触发时最后一条 `PLANNER_RESPONSE` 的 `content` 就是最后一段话。
+- 接口报错时 `Stop` 的 `terminationReason` 是 `ERROR`。按 Esc 中断或在批准框选"否"时**没有** `Stop`，只有状态变回 `idle`。
+- 子代理的 `conversationId` 和 `rootConversationId` 不同。子代理等批准时，主会话可以是 `idle`，同时 `tool_confirmation_pending` 为真。
+- 主会话停下但子代理还在跑时 `fullyIdle` 为假。这时不等用户回复，否则会挡住子代理的汇报。
+- `/clear` 会在同一个进程里换一个会话编号。
+- 权限规则有三处：`~/.gemini/antigravity-cli/settings.json` 的 `permissions`、`~/.gemini/config/config.json` 的 `userSettings.globalPermissionGrants`、`~/.gemini/config/projects/*.json` 的 `permissionGrants.permissionGrants`。
+- 用 API 密钥时没有 `auto` 模式，会退回默认审批模式。
+
+**还没测，需要用户登录 `agy`：**
+- `auto` 模式的实际表现，以及真实模型收到"被拒绝的答案"后会不会照做。
 - `agy` 自己也会发进度圈，会不会干扰「跳转」找标签页。
 
 ## 验收
