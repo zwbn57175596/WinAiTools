@@ -178,6 +178,27 @@ test("a question stays in the overlay while a game is in front", async (t) => {
   assert.equal(w.windows[0].sent.filter(([channel]) => channel === "chime").length, 1);
 });
 
+const held = (extra = {}) => ({ v: 1, id: "permission-s1-0000aaaa", type: "permission", session: "s1", cwd: "/w/p", tool: "命令行", detail: "rm a", ...extra });
+const answered = (w) => fs.readdirSync(path.join(w.root, "answers")).map((name) => JSON.parse(fs.readFileSync(path.join(w.root, "answers", name))).action);
+
+test("a prompt the terminal cannot show meanwhile goes back as soon as the terminal is in front", async (t) => {
+  const w = await launch(t);
+  w.put("requests/permission-s1-0000aaaa.json", held({ blocking: true }));
+  t.mock.timers.tick(500);
+  assert.deepEqual(answered(w), []);
+  w.exe = "windowsterminal.exe";
+  t.mock.timers.tick(250);
+  assert.deepEqual(answered(w), ["release"]);
+});
+
+test("a prompt that the terminal shows as well, and a reply, stay in the overlay", async (t) => {
+  const w = await launch(t, { exe: "windowsterminal.exe" });
+  w.put("requests/permission-s1-0000aaaa.json", held());
+  w.put("requests/reply-s2-0000aaaa.json", { v: 1, id: "reply-s2-0000aaaa", type: "reply", session: "s2", cwd: "/w/q", source: "agy" });
+  t.mock.timers.tick(1000);
+  assert.deepEqual(answered(w), []);
+});
+
 test("the window is shown once and never hidden, or it would stop taking clicks", async (t) => {
   const w = await launch(t);
   const shown = () => w.windows[0].calls.map(([name]) => name).filter((name) => ["showInactive", "show", "hide"].includes(name));

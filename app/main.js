@@ -40,7 +40,8 @@ let awake = 0; // like a clock, but stands still while the computer sleeps
 let lastPoll = Date.now();
 let quitting = false;
 let healthy = true; // whether the last tick got all the way to the window
-const toRelease = new Set(); // questions that belong in the terminal
+const toRelease = new Set(); // requests that belong in the terminal
+const blocking = new Set(); // requests the terminal cannot show until we let go of them
 const logged = new Map(); // error → when it was last written
 
 /** Where something went wrong, never what the sessions were saying. */
@@ -93,10 +94,12 @@ function onRequest(request) {
   store.request(request, now);
   // While our hook waits the terminal does not show the question, so give it back to a user who is right there.
   if (request.type === "question" && inTerminal()) toRelease.add(request.id);
+  if (request.blocking) blocking.add(request.id);
 }
 
 function onDrop(id) {
   toRelease.delete(id);
+  blocking.delete(id);
   store.dropRequest(id, Date.now());
 }
 
@@ -107,9 +110,11 @@ function tick() {
   lastPoll = now;
   try {
     mailbox.poll(awake);
+    if (blocking.size && inTerminal()) for (const id of blocking) toRelease.add(id);
     for (const id of toRelease) {
       if (!mailbox.answer(id, "release")) continue; // tried again on the next tick
       toRelease.delete(id);
+      blocking.delete(id);
       store.answered(id, "release", now);
     }
     update(now);
@@ -146,6 +151,7 @@ function update(now = Date.now()) {
 const handlers = {
   answer(id, action, extra) {
     if (!ACTIONS.has(action) || !mailbox.answer(id, action, extra)) return false;
+    blocking.delete(id);
     store.answered(id, action, Date.now());
     update();
     return true;

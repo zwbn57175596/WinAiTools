@@ -45,6 +45,12 @@ class Store {
         if (event.reason !== "permission_prompt" || !hasCard) this.#alert(s, str(event.text) || "在等你处理", now, event.reason);
       },
       stop: (s) => this.#stopped(s, event, now),
+      cleared: (s) => { // an approval prompt is gone while the main session itself is idle
+        s.cards = s.cards.filter((card) => !card.released);
+        if (s.alert?.reason !== "permission_prompt") return;
+        s.alert = null;
+        if (event.background) this.#activity(s, "busy", "后台任务还在跑", now);
+      },
     }[event.kind];
     if (!handler || !event.session) return;
     if (event.kind === "end" && !this.#sessions.has(event.session)) return;
@@ -73,7 +79,7 @@ class Store {
       return;
     }
     s.cards = s.cards.filter((other) => other !== card);
-    if (!s.cards.some((other) => other.type === "reply")) s.orphanSince = now;
+    if (!s.source && !s.cards.some((other) => other.type === "reply")) s.orphanSince = now; // other agents report every end
   }
 
   /** The user acted on a card. */
@@ -129,6 +135,7 @@ class Store {
       s = {
         id: message.session, cwd: "", title: "", level: "done", text: "", closing: "",
         since: now, seen: now, alert: null, cards: [], orphanSince: null, tty: null,
+        source: str(message.source), // "" is Claude Code
       };
       this.#sessions.set(s.id, s);
     }
@@ -192,7 +199,7 @@ class Store {
     const level = need ? "need" : stale ? "stale" : s.level;
     const project = projectOf(s.cwd);
     return {
-      session: s.id, project, label: this.#label(s, project), level,
+      session: s.id, source: s.source, project, label: this.#label(s, project), level,
       text: oneLine(need?.text ?? s.text), since: need?.since ?? s.since, card: this.#card(s),
     };
   }

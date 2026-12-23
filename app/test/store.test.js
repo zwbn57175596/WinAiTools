@@ -335,3 +335,47 @@ test("the latest message says which terminal a session is in", () => {
     assert.equal(s.tty("s1"), null);
   }
 });
+
+const agy = (kind, extra = {}) => ev(kind, { source: "agy", ...extra });
+
+test("a row says which agent it belongs to", () => {
+  const s = new Store();
+  s.event(agy("start"), 0);
+  s.event(ev("start", { session: "s2" }), 0);
+  assert.deepEqual(s.view(1).rows.map((row) => row.source), ["agy", ""]);
+});
+
+test("an approval prompt that was dealt with leaves an idle session as it was", () => {
+  const s = new Store();
+  s.event(agy("stop", { text: "做完了。", background: true }), 0);
+  s.event(agy("attention", { text: "在等你批准", reason: "permission_prompt" }), 1);
+  assert.equal(only(s, 2).level, "need");
+  s.event(agy("cleared", { background: true }), 3);
+  assert.deepEqual([only(s, 4).level, only(s, 4).text], ["busy", "后台任务还在跑"]);
+  s.event(agy("attention", { text: "在等你批准", reason: "permission_prompt" }), 5);
+  s.event(agy("cleared", { background: false }), 6);
+  assert.equal(only(s, 7).level, "done");
+});
+
+test("clearing an approval prompt keeps other alerts and cards that still wait", () => {
+  const s = new Store();
+  s.event(agy("stop", { text: "要提交吗？" }), 0);
+  s.event(agy("cleared"), 1);
+  assert.deepEqual([only(s, 2).level, only(s, 2).text], ["need", "要提交吗？"]);
+  s.request(perm("permission-s1-1", { agent: "a1" }), 3);
+  s.request(perm("permission-s1-2", { agent: "a2" }), 4);
+  s.dropRequest("permission-s1-1", 5);
+  s.event(agy("cleared"), 6);
+  assert.equal(only(s, 7).card.id, "permission-s1-2");
+  assert.equal(s.view(7).needs[0].key, "permission-s1-2");
+});
+
+test("an agy session stays listed after its reply hook ends, because its end is always reported", () => {
+  for (const [source, rows] of [["agy", 1], ["", 0]]) {
+    const s = new Store();
+    s.event(stop("做完了。", { source }), 0);
+    s.request({ ...reply(), source }, 1);
+    s.dropRequest(reply().id, 2);
+    assert.equal(s.view(5 * MIN).rows.length, rows, source);
+  }
+});

@@ -60,7 +60,9 @@ time { flex: none; font-family: var(--mono); color: var(--dim); }
 .row .go { flex: none; margin-right: 14px; padding: 1px 8px; border: 1px solid #17e9ff66; color: var(--busy); font-size: 12px; cursor: pointer; }
 .row .go:hover { background: var(--busy); color: #0d0718; }
 .row span { overflow: hidden; text-overflow: ellipsis; }
+.row .name { display: flex; align-items: center; gap: 6px; }
 .row .what { color: var(--dim); }
+.tag { flex: none; padding: 0 4px; border: 1px solid #17e9ff66; color: var(--busy); font: 10px/1.4 var(--mono); }
 .row.need .what { color: var(--need-text); }
 .row:hover { background: #17e9ff1c; }
 

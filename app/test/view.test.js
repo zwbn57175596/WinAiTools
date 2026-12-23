@@ -444,3 +444,19 @@ test("a jump that fails from the details says why there too", async () => {
   await button("跳到终端").click();
   await page.locator("#problem", { hasText: "没有找到标签页" }).waitFor({ timeout: 1000 });
 });
+
+test("a session of another agent carries its name, also in the detail view", async () => {
+  await push(view(row({ source: "agy", card: reply() }), row({ session: "s2", label: "other", level: "done", source: "" })));
+  await open();
+  assert.deepEqual(await page.locator("#list .tag").allTextContents(), ["agy"]);
+  await page.getByRole("button", { name: /proj/ }).click();
+  assert.deepEqual(await page.locator("#detail .tag").allTextContents(), ["agy"]);
+});
+
+test("a long project name does not push the agent's name out", async () => {
+  await push(view(row({ label: "a-very-long-project-name-that-does-not-fit", source: "agy" })));
+  await open();
+  const tag = await page.locator("#list .tag").boundingBox();
+  const what = await page.locator("#list .what").boundingBox();
+  assert.ok(tag.width > 15 && tag.x + tag.width <= what.x, JSON.stringify([tag, what]));
+});

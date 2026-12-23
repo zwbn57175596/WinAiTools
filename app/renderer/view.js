@@ -130,13 +130,17 @@ function drawList() {
     open.onclick = () => select(row);
     open.replaceChildren(
       el("i", { className: row.level }),
-      el("span", { textContent: row.label }),
+      el("span", { className: "name" }, el("span", { textContent: row.label }), ...tag(row)),
       el("span", { className: "what", textContent: row.text }),
       clock(row.since));
     return node;
   });
   for (const node of [...list.children]) if (!rows.includes(node)) node.remove();
   rows.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null); });
+}
+
+function tag({ source }) {
+  return source ? [el("span", { className: "tag", textContent: source })] : [];
 }
 
 function select(row) {
@@ -146,6 +150,7 @@ function select(row) {
     el("div", { className: "head" },
       el("button", { className: "back", textContent: "‹ 列表", onclick: deselect }),
       el("strong", { textContent: row.label }),
+      ...tag(row),
       clock(row.since)),
     ...draw(row),
   );
