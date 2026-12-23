@@ -129,4 +129,4 @@
 - [x] **Step 1:** In an isolated HOME with the fake model and a separate overlay folder, install with `install.py install agy`, then walk every row of the spec's table: status, stop and reply, question, approve, deny, allow rule, ask rule, Esc, subagent, `/clear`, quit, `agy -p`, overlay closed. Compare what the store shows after each.
 - [x] **Step 2:** Record the findings in `docs/spikes.md`; update `CLAUDE.md` (architecture, commands) and `TODO.md`.
 - [x] **Step 3:** Set the version to 0.4.0, run both suites, `scripts/build-installer.sh`, install, check that the overlay runs and that Claude Code sessions still work.
-- [ ] **Step 4:** Commit; the user tries it with a signed-in agy.
+- [x] **Step 4:** Commit; the user tries it with a signed-in agy.
