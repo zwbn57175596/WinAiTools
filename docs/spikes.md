@@ -51,3 +51,12 @@
 - `statusLine` 命令只在交互界面运行，每次状态变化都会跑，最多 0.3 秒一次。设 `stack_with_default: true` 并且什么都不输出，自带的状态栏不变。
 - 钩子和状态脚本的上级都是 `sh` → `agy`，终端编号能照常取到。上报一次约 0.1 秒。
 - 运行 `agy` 会触发它自动更新。
+
+## Antigravity IDE（2026-12-24，IDE 2.10.0，用户在真实 IDE 里操作）
+
+- 后台是 WSL 里的 `agy --hub`，读同一份 `~/.gemini/config/hooks.json`，格式和命令行一样。没有状态脚本。
+- `~/.gemini/antigravity/conversations/<编号>.db` 的 `steps` 表：`status` 2 是执行中，3 是完成，9 是在等用户（批准和选择题都是）。只读查一次约 1 毫秒。
+- `conversation_summaries.db` 的 `status`：`CASCADE_RUN_STATUS_RUNNING` / `CASCADE_RUN_STATUS_IDLE`。`Stop` 钩子还没返回时仍是 RUNNING。
+- `Stop` 钩子等待时，用户在 IDE 里发的消息会一直排队到钩子结束，两个数据库里都看不出来。所以不能在浮窗里回复 IDE。
+- 没找到能可靠读出当前权限模式的地方，所以不在浮窗里批准。
+- 窗口标题形如 `crypto-quant-trading [WSL: ubuntu-24.04] - Antigravity IDE - 文件名`，程序是 `Antigravity IDE.exe`。

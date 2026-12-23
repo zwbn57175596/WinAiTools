@@ -24,8 +24,9 @@ The installed overlay and the development copy share `%LOCALAPPDATA%\WinAiTools`
 Hooks (`hooks/`, Python stdlib only, run in WSL) and the overlay (`app/`, Electron, runs on Windows) share a folder of JSON files. The file formats are in `docs/superpowers/plans/2026-12-19-session-overlay.md`.
 
 - `overlay_hook.py` has four modes. `event` reports and exits. `question` (PreToolUse on AskUserQuestion) and `permission` block until the overlay answers. `stop` uses `asyncRewake`: it waits in the background and exits 2 with the user's reply on stderr, which wakes the idle session.
-- `agy_hook.py` does the same for Antigravity's CLI (`agy`). Its `status` mode runs as agy's status line command and keeps a state file per agy process; without that file (IDE, `agy -p`) its hooks do nothing. `agy_rules.py` tells whether agy would certainly prompt; only then does the overlay show approve / deny. A detached `watch` process reports when agy quits.
-- Requests with `blocking: true` are not visible in the terminal while the hook waits, so `main.js` releases them as soon as the terminal is in front.
+- `agy_hook.py` does the same for Antigravity's CLI (`agy`). Its `status` mode runs as agy's status line command and keeps a state file per agy process; without that file (`agy -p`) its hooks do nothing. `agy_rules.py` tells whether agy would certainly prompt; only then does the overlay show approve / deny. A detached `watch` process reports when agy quits.
+- The Antigravity IDE runs `agy --hub` in WSL and reads the same hooks. `agy_hook.py` recognises it by its command line, never waits there except for a question, and starts one `watch-ide` process per IDE (`agy_ide.py`), which reads Antigravity's databases read-only to notice waiting approvals and interrupts. Their format is internal: whatever cannot be read may only cost the alert.
+- Requests with `blocking: true` are not visible in the terminal while the hook waits, so `main.js` releases them as soon as the program they came from (terminal or IDE) is in front.
 - A hook that gets no valid answer prints nothing and exits 0, so the terminal takes over. Never turn that into an approval.
 - `app/main.js` polls `mailbox.js`, feeds `store.js` (session states, what to show) and `chime.js` (when to ring), and sends the view to `renderer/view.js`. `store`, `chime`, `question` and `mailbox` do not use Electron, so they are tested with plain Node.
 - `app/src/tabs.js` switches to a session's Windows Terminal tab: hooks report the session's `/dev/pts` number, the script shows a unique progress value there and finds the tab with it through UI Automation. Tab titles are useless, because Ubuntu's profile suppresses them.
@@ -36,7 +37,7 @@ Hooks (`hooks/`, Python stdlib only, run in WSL) and the overlay (`app/`, Electr
 
 ## Goal
 
-Windows desktop tools for working with AI coding agents. The first tool is an always-on, compact overlay for Claude Code sessions, and since 0.4.0 for Antigravity's CLI (`docs/superpowers/specs/2026-12-24-antigravity-cli-design.md`):
+Windows desktop tools for working with AI coding agents. The first tool is an always-on, compact overlay for Claude Code sessions, since 0.4.0 for Antigravity's CLI and since 0.5.0 for its IDE (`docs/superpowers/specs/2026-12-24-antigravity-*-design.md`):
 - a one-line summary per running session, shown on hover;
 - alerts when a session is waiting for confirmation or approval;
 - approve / deny, simple option picking (AskUserQuestion), and a small text input.
