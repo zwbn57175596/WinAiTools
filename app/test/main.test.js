@@ -491,3 +491,25 @@ test("on a Mac a question goes back to the program it came from", async (t) => {
   t.mock.timers.tick(250);
   assert.deepEqual(answers(), ["question-s1-0000aaaa.json"]);
 });
+
+test("the end of a turn rings, wherever the user is looking, unless that is switched off", async (t) => {
+  const w = await launch(t, { exe: "windowsterminal.exe" });
+  const rings = () => w.windows[0].sent.filter(([channel]) => channel === "chime").length;
+  const turn = (n) => {
+    w.put(`events/${n}.json`, { kind: "stop", session: `s${n}`, cwd: "/w/p", text: "好了。" });
+    t.mock.timers.tick(20_000);
+  };
+  turn(1);
+  assert.equal(rings(), 1);
+  const item = () => w.menu.find((entry) => entry.label === "干完也响");
+  assert.equal(item().checked, true);
+  item().click({ checked: false });
+  turn(2);
+  assert.equal(rings(), 1);
+  assert.equal(item().checked, false);
+  item().click({ checked: true });
+  t.mock.timers.tick(20_000);
+  assert.equal(rings(), 1, "turns that ended before stay silent");
+  turn(3);
+  assert.equal(rings(), 2);
+});

@@ -4,7 +4,7 @@
 
 **Goal:** the overlay runs on a Mac and can take over from separate alert tools for Claude Code and `agy`.
 
-**Architecture:** hooks and overlay keep their file protocol. `inFront(about)` may now also answer `null`, "not known yet, ask again on the next tick"; only macOS does. The end of a turn becomes a `finishes` entry of the store's view, which only `chime.js` uses.
+**Architecture:** hooks and overlay keep their file protocol. `inFront(about)` may now also answer `null`, "not known yet, ask again on the next tick"; only macOS does. The end of a turn is reported by `store.finishes()`, which only `chime.js` uses.
 
 **Tech Stack:** Python 3.9+ standard library, Electron 45, Node's test runner.
 
@@ -45,7 +45,7 @@
 
 **Files:** `app/src/store.js`, `app/src/chime.js`, `app/main.js` and their tests
 
-**Produces:** `view().finishes: [{ key }]`; `Chime.tick({ needs, finishes = [], quiet }, now)` where a finish is `{ key, quiet }`; setting `finishSound`, on unless `false`.
+**Produces:** `Store.finishes(): string[]`, one key per finished turn; `Chime.tick({ needs, finishes = [], quiet }, now)` where a finish is `{ key, quiet }`; setting `finishSound`, on unless `false`.
 
 - [ ] Tests: one ring per finished turn, no reminder; none for background work or an interrupt; a closing question counts too; seen while quiet never rings later; tray switch.
 - [ ] Implement, run, commit.

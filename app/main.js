@@ -39,7 +39,7 @@ let mailbox = null;
 let window = null;
 let tray = null;
 let muted = false;
-// { asked, connected: the version whose hooks are installed, the same for agy, agyChecked: the version that found no agy, autoHide }
+// { asked, connected: the version whose hooks are installed, the same for agy, agyChecked: the version that found no agy, autoHide, finishSound: false if switched off }
 let settings = {};
 let sent = "";
 let awake = 0; // like a clock, but stands still while the computer sleeps
@@ -139,7 +139,11 @@ function update(now = Date.now()) {
   if (window.isDestroyed()) throw new Error("the window is gone");
   const view = { ...store.view(now), autoHide: Boolean(settings.autoHide) };
   const { needs } = view;
-  const ring = chime.tick({ needs: needs.map(({ key, session }) => ({ key, quiet: desktop.inFront(store.about(session)) })), quiet: muted }, now);
+  const ring = chime.tick({
+    needs: needs.map(({ key, session }) => ({ key, quiet: desktop.inFront(store.about(session)) })),
+    finishes: store.finishes().map((key) => ({ key, quiet: settings.finishSound === false })),
+    quiet: muted,
+  }, now);
   const json = JSON.stringify(view);
   if (json !== sent && !window.webContents.isLoading()) {
     const alerted = JSON.parse(sent || '{"needs":[]}').needs.map((need) => need.key);
@@ -198,6 +202,8 @@ function createTray() {
 function drawMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "静音", type: "checkbox", checked: muted, click: (item) => { muted = item.checked; } },
+    { label: "干完也响", type: "checkbox", checked: settings.finishSound !== false,
+      click: (item) => remember({ finishSound: item.checked }) },
     { label: "自动隐藏", type: "checkbox", checked: Boolean(settings.autoHide),
       click: (item) => remember({ autoHide: item.checked }) },
     { label: "开机自动启动", type: "checkbox", checked: app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,

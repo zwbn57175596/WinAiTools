@@ -44,3 +44,31 @@ test("an alert the user is looking at does not silence the others", () => {
   const at = (t) => ({ needs: [{ key: "a", quiet: true }, ...(t < 30 ? [] : [{ key: "b", quiet: false }])], quiet: false });
   assert.deepEqual(ring(new Chime(), 0, 200, at), [30, 150]);
 });
+
+test("a finished turn rings once and does not remind", () => {
+  const at = (t) => ({ needs: [], finishes: t < 5 ? [] : [{ key: "f1" }], quiet: false });
+  assert.deepEqual(ring(new Chime(), 0, 600, at), [5]);
+});
+
+test("a finish that was not to be heard stays silent for good", () => {
+  const at = (t) => ({ needs: [], finishes: [{ key: "f1", quiet: t < 50 }], quiet: false });
+  assert.deepEqual(ring(new Chime(), 0, 100, at), []);
+  const muted = (t) => ({ needs: [], finishes: [{ key: "f1" }, ...(t < 80 ? [] : [{ key: "f2" }])], quiet: t < 50 });
+  assert.deepEqual(ring(new Chime(), 0, 100, muted), [80]);
+});
+
+test("a turn that ends with a question rings once, then reminds", () => {
+  const at = () => ({ needs: need("a"), finishes: [{ key: "f1" }], quiet: false });
+  assert.deepEqual(ring(new Chime(), 0, 600, at), [0, 120]);
+});
+
+test("what cannot be judged yet is decided on a later tick", () => {
+  const seen = (quiet) => (t) => ({ needs: [{ key: "a", quiet: t < 3 ? null : quiet }], quiet: false });
+  assert.deepEqual(ring(new Chime(), 0, 100, seen(false)), [3]);
+  assert.deepEqual(ring(new Chime(), 0, 100, seen(true)), []);
+});
+
+test("an answer that is missing now and then does not swallow the reminder", () => {
+  const at = (t) => ({ needs: [{ key: "a", quiet: t % 2 ? null : false }], quiet: false });
+  assert.deepEqual(ring(new Chime(), 0, 300, at), [0, 120]);
+});

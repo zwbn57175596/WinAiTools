@@ -405,3 +405,27 @@ test("where a session runs is known, also for its alerts", () => {
   assert.deepEqual(s.view(1).needs.map((need) => need.session), ["s1"]);
   assert.equal(s.about("gone"), null);
 });
+
+test("the end of every turn is a finish, until the session goes on", () => {
+  const s = new Store();
+  s.event(ev("prompt"), 0);
+  assert.deepEqual(s.finishes(), []);
+  s.event(stop("全部通过。"), 1);
+  const [first] = s.finishes();
+  assert.ok(first);
+  s.dismiss("s1", 2);
+  assert.deepEqual(s.finishes(), [first]);
+  s.event(ev("prompt"), 3);
+  assert.deepEqual(s.finishes(), []);
+  s.event(stop("要提交吗？"), 4);
+  assert.equal(s.finishes().length, 1);
+  assert.notEqual(s.finishes()[0], first);
+});
+
+test("neither background work nor an interrupt is a finish", () => {
+  const s = new Store();
+  s.event(stop("等结果。", { background: true }), 0);
+  assert.deepEqual(s.finishes(), []);
+  s.event(ev("interrupted"), 1);
+  assert.deepEqual(s.finishes(), []);
+});

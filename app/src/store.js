@@ -21,6 +21,7 @@ const str = (value) => (typeof value === "string" ? value : "");
 class Store {
   #sessions = new Map();
   #alertCount = 0;
+  #finishCount = 0;
 
   event(event, now) {
     const handler = {
@@ -117,6 +118,11 @@ class Store {
     return s ? { source: s.source, tty: s.tty, app: s.app, cwd: s.cwd, folder: s.cwd ? projectOf(s.cwd) : "" } : null;
   }
 
+  /** A key for each session whose turn is over, new for every turn. */
+  finishes() {
+    return [...this.#sessions.values()].map((s) => s.finish).filter(Boolean);
+  }
+
   view(now) {
     for (const s of this.#sessions.values()) {
       const orphaned = s.orphanSince !== null && s.level !== "busy" && now - s.orphanSince >= ORPHAN_AFTER;
@@ -142,7 +148,7 @@ class Store {
     if (!s) {
       s = {
         id: message.session, cwd: "", title: "", level: "done", text: "", closing: "",
-        since: now, seen: now, alert: null, cards: [], orphanSince: null, tty: null, app: "",
+        since: now, seen: now, alert: null, cards: [], orphanSince: null, tty: null, app: "", finish: "",
         source: str(message.source), // "" is Claude Code
       };
       this.#sessions.set(s.id, s);
@@ -175,6 +181,7 @@ class Store {
     s.cards = s.cards.filter((card) => !card.released || card.agent !== agent); // whoever asked has moved on
     if (agent) return; // a subagent's work says nothing about what the main session waits for
     s.alert = null;
+    s.finish = "";
     this.#activity(s, "busy", str(event.text) || s.text, now);
   }
 
@@ -183,6 +190,7 @@ class Store {
     s.closing = lastParagraph(text);
     s.alert = null;
     s.cards = s.cards.filter((card) => card.type === "reply" || card.agent);
+    s.finish = event.background ? "" : `finish-${++this.#finishCount}`;
     if (isQuestion(text)) this.#alert(s, s.closing, now);
     else if (event.background) this.#activity(s, "busy", "后台任务还在跑", now);
     else {
