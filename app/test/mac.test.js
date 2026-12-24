@@ -10,7 +10,7 @@ const settled = () => new Promise(setImmediate);
 
 /** The real mac.js, with stand-ins for the program in front and for the commands it runs. */
 function mac(answer = () => "") {
-  const world = { front: "com.example.game", pid: 1, ran: [], reports: [] };
+  const world = { front: "com.example.game", pid: 1, ran: [], reports: [], passive: [] };
   const execFile = (file, args, _options, done) => {
     world.ran.push([file.split("/").at(-1), ...args]);
     const result = answer(file, args);
@@ -19,7 +19,7 @@ function mac(answer = () => "") {
     else done(null, { stdout: result });
   };
   const load = Module._load;
-  Module._load = (name, ...rest) => name === "./objc" ? { frontmost: () => ({ id: world.front, pid: world.pid }) }
+  Module._load = (name, ...rest) => name === "./objc" ? { frontmost: () => ({ id: world.front, pid: world.pid }), clickWithoutActivating: (window) => world.passive.push(window) }
     : name === "node:child_process" ? { execFile } : load(name, ...rest);
   delete require.cache[FILE];
   try {
@@ -30,6 +30,12 @@ function mac(answer = () => "") {
   world.go = (about) => world.jump({ source: "", tty: 3, cwd: "/w/proj", folder: "proj", ...about }, (error) => world.reports.push(error));
   return world;
 }
+
+test("clicking the window must not make the overlay the program in front", () => {
+  const w = mac(), window = { setVisibleOnAllWorkspaces() {} };
+  w.prepareWindow(window);
+  assert.deepEqual(w.passive, [window]);
+});
 
 test("knows when the user looks at the program of a session", () => {
   const w = mac();

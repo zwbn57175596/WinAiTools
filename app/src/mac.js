@@ -2,7 +2,7 @@ const { execFile } = require("node:child_process");
 const os = require("node:os");
 const path = require("node:path");
 const { promisify } = require("node:util");
-const { frontmost } = require("./objc");
+const { frontmost, clickWithoutActivating } = require("./objc");
 
 const TIMEOUT = 60_000; // the first time macOS asks the user whether we may control the terminal
 const NOT_ALLOWED = /-1743/;
@@ -132,7 +132,10 @@ module.exports = {
   where: "",
   prepareApp: (app) => app.setActivationPolicy("accessory"), // no Dock icon
   windowOptions: { type: "panel" }, // can take the keyboard without becoming the program in front
-  prepareWindow: (window) => window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }),
+  prepareWindow(window) {
+    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    clickWithoutActivating(window);
+  },
   top: ({ workArea }) => workArea.y, // below the menu bar, where no notch can hide it
   inFront, jump, rememberForeground, restoreForeground,
 };

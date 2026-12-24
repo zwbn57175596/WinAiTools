@@ -66,7 +66,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
 
   const load = Module._load;
   const saved = { argv: process.argv, env: process.env.LOCALAPPDATA, platform: Object.getOwnPropertyDescriptor(process, "platform") };
-  const objc = { frontmost: () => ({ id: world.exe, pid: 1 }) };
+  const objc = { frontmost: () => ({ id: world.exe, pid: 1 }), clickWithoutActivating() {} };
   const child = { execFile: (file, args, _options, done) => { world.asked = (world.asked ?? 0) + 1; world.reply = (stdout) => done(null, { stdout }); } };
   const listeners = process.listeners("uncaughtException"), rejections = process.listeners("unhandledRejection");
   Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/objc") ? objc : name === "node:child_process" && platform === "darwin" ? child : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
