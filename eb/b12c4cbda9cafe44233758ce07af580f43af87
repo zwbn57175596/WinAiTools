@@ -1,0 +1,23 @@
+CLAUDE.md
+  s_709b1938088aee::t_b1adc4efc67e59 34
+docs/superpowers/plans/2026-12-24-replace-local-tools.md
+  s_709b1938088aee::t_d8eeef0934d1d9 31-33,41-42,50-51,59-60,68-69
+docs/superpowers/specs/2026-12-24-macos-design.md
+  s_709b1938088aee::t_e6565105f0f844 3,44,54-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "ebb12c4cbda9cafe44233758ce07af580f43af87",
+  "prompts": {},
+  "sessions": {
+    "s_709b1938088aee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "69861699-921d-4db8-a9f1-94c601a9d4d8",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
