@@ -189,7 +189,7 @@ const handlers = {
       window.setSkipTaskbar(true);
       window.focus();
     } else {
-      desktop.restoreForeground();
+      desktop.restoreForeground(window);
       window.setFocusable(false);
     }
   },

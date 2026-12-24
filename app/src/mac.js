@@ -121,9 +121,15 @@ function rememberForeground() {
 }
 
 /** Hands the keyboard back, unless the user has already moved on to another program. */
-function restoreForeground() {
+function restoreForeground(window) {
   const { id, pid } = frontmost();
-  if (remembered && (pid === process.pid || id === remembered)) open(remembered).catch(() => {});
+  const ours = pid === process.pid;
+  if (remembered && (ours || id === remembered)) {
+    // A panel keeps the keyboard while another program stays in front, until it is taken off the screen for a moment.
+    window.blur();
+    window.moveTop();
+    if (ours) open(remembered).catch(() => {});
+  }
   remembered = "";
 }
 

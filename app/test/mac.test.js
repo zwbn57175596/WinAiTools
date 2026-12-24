@@ -90,13 +90,18 @@ test("a program that is unknown or gone is reported", async () => {
 });
 
 test("the keyboard goes back, unless the user has moved on", () => {
-  for (const [front, pid, back] of [[GHOSTTY, 1, true], ["com.winaitools.overlay", process.pid, true], [ITERM, 1, false]]) {
-    const w = mac();
+  const OVERLAY = "com.winaitools.overlay";
+  for (const [front, pid, ran, calls] of [
+    [GHOSTTY, 1, [], ["blur", "moveTop"]], // it stayed in front, so opening it again would not give it the keyboard
+    [OVERLAY, process.pid, [["open", "-b", GHOSTTY]], ["blur", "moveTop"]],
+    [ITERM, 1, [], []],
+  ]) {
+    const w = mac(), called = [];
     w.front = GHOSTTY;
     w.rememberForeground();
     Object.assign(w, { front, pid });
-    w.restoreForeground();
-    assert.deepEqual(w.ran, back ? [["open", "-b", GHOSTTY]] : []);
+    w.restoreForeground({ blur: () => called.push("blur"), moveTop: () => called.push("moveTop") });
+    assert.deepEqual([w.ran, called], [ran, calls]);
   }
 });
 
