@@ -1,0 +1,29 @@
+app/main.js
+  s_5c30de81948820::t_9dcfe0cdfa2152 13,41-43,89,98,100-101,105-112,150,202
+app/src/desktop.js
+  s_5c30de81948820::t_1154ce14485959 3
+app/src/mac.js
+  s_5c30de81948820::t_82566b9e3b9100 145
+app/src/windows.js
+  s_5c30de81948820::t_0df29ad8181d78 47
+app/test/main.test.js
+  s_5c30de81948820::t_5540b719f8834e 11-12,60-61,486-522
+docs/superpowers/specs/2026-12-24-macos-design.md
+  s_5c30de81948820::t_8e6a84161ec541 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "9125d2f0e15c8d80f2228ea29ec70beeb0fa623c",
+  "prompts": {},
+  "sessions": {
+    "s_5c30de81948820": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_5c30de81948820",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
