@@ -1,0 +1,27 @@
+app/test/connection.test.js
+  s_c4f7fda7b799ff::t_86880d24cb0a96 5-6,15,25,32,39,49
+hooks/tests/test_agy_hook.py
+  s_c4f7fda7b799ff::t_1815210090bc5d 15,386
+hooks/tests/test_agy_ide.py
+  s_c4f7fda7b799ff::t_3a53c81a2d3a37 198,205-206
+hooks/tests/test_hook.py
+  s_c4f7fda7b799ff::t_a56d99d8b218eb 4,14,323,336
+hooks/tests/test_processes.py
+  s_c4f7fda7b799ff::t_74343863cf08e6 4,16-17,24,32-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "031594ff88c2444287a479cc273a9862c5b1250e",
+  "prompts": {},
+  "sessions": {
+    "s_c4f7fda7b799ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_c4f7fda7b799ff",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
