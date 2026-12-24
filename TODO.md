@@ -3,7 +3,7 @@
 动手前先写设计。
 
 - [ ] **0.6.0 在 Windows 上试一次**：点开收起的横条、「干完也响」、打字回复后键盘还给原来的程序。
-- [ ] **Windows 上，浮窗里的回复要算用户说的话**：现在由钩子送达，agent 不当作用户的同意（[设计](docs/superpowers/specs/2026-12-24-reply-as-user-design.md)，iTerm2 已做好）。办法已试通，不用切标签页，Windows 部分的设计待用户批准。
+- [ ] **Windows 上，浮窗里的回复要算用户说的话**：0.7.0 已做好（[设计](docs/superpowers/specs/2026-12-24-reply-as-user-design.md)），待用户在浮窗里试过。
 - [ ] **macOS 兼容**（[设计和验收记录](docs/superpowers/specs/2026-12-24-macos-design.md)）
   - [x] 打包、日常使用：0.6.0，用户在真机上用假会话试过，脚本用真实的 agent 试过。
   - [ ] 还没试：长时间睡眠后再点击、看着终端时不响铃、拒绝授权时的提示、「终端」和其他终端的跳转、`agy` 的 auto 模式加真实模型、IDE。

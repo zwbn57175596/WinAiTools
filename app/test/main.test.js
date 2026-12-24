@@ -74,7 +74,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   const objc = { frontmost: () => ({ id: world.exe, pid: 1 }), clickWithoutActivating() {}, showsFullScreen: () => Boolean(world.fullScreen) };
   const child = { execFile: (file, args, _options, done) => { world.asked = (world.asked ?? 0) + 1; world.reply = (stdout) => done(null, { stdout }); } };
   const listeners = process.listeners("uncaughtException"), rejections = process.listeners("unhandledRejection");
-  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/iterm") ? iterm : name.endsWith("/objc") ? objc : name === "node:child_process" && platform === "darwin" ? child : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
+  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/iterm") ? iterm : name.endsWith("/wt") ? { ...iterm, canType: (about) => Boolean(world.typed) && about?.tty != null } : name.endsWith("/objc") ? objc : name === "node:child_process" && platform === "darwin" ? child : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
   process.argv = ["electron", "app", ...argv];
   process.env.LOCALAPPDATA = home;
   Object.defineProperty(process, "platform", { ...saved.platform, value: platform });
@@ -219,16 +219,16 @@ test("a prompt that the terminal shows as well, and a reply, stay in the overlay
 
 const waiting = { v: 1, id: "reply-s1-0000aaaa", type: "reply", session: "s1", cwd: "/w/p", tty: 3, app: "iterm" };
 const replyCard = (w) => w.windows[0].sent.findLast(([channel]) => channel === "view")[1].rows[0].card;
-async function waitingForReply(t, platform) {
+async function waitingForReply(t, platform, request = waiting) {
   const w = await launch(t, { platform });
   w.typed = [];
-  w.put("requests/reply-s1-0000aaaa.json", waiting);
+  w.put("requests/reply-s1-0000aaaa.json", request);
   t.mock.timers.tick(500);
   return w;
 }
 
-test("on a Mac a reply is typed into the session's terminal, not handed to the hook", async (t) => {
-  const w = await waitingForReply(t, "darwin");
+for (const platform of ["darwin", "win32"]) test(`on ${platform} a reply is typed into the session's terminal, not handed to the hook`, async (t) => {
+  const w = await waitingForReply(t, platform);
   assert.equal(replyCard(w).asUser, true);
   assert.equal(await w.ipc.answer(waiting.id, "reply", { text: "可以" }), true);
   assert.deepEqual([w.typed, answered(w)], [[[3, "可以"]], []]);
@@ -259,7 +259,7 @@ test("a reply is typed only once, and only while the session waits for it", asyn
 });
 
 test("where nothing can be typed, the hook still passes the reply on", async (t) => {
-  const w = await waitingForReply(t, "win32");
+  const w = await waitingForReply(t, "win32", { ...waiting, tty: null });
   assert.equal(replyCard(w).asUser, false);
   assert.equal(await w.ipc.answer(waiting.id, "reply", { text: "可以" }), true);
   assert.deepEqual([w.typed, answered(w)], [[], ["reply"]]);

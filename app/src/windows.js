@@ -1,6 +1,7 @@
 const path = require("node:path");
 const { selectTab } = require("./tabs");
 const win32 = require("./win32");
+const { canType, type } = require("./wt");
 
 const TERMINAL = "windowsterminal.exe";
 const HOMES = { IDE: "antigravity ide.exe" }; // where sessions of a source run, unless in the terminal
@@ -46,8 +47,7 @@ module.exports = {
   prepareWindow() {},
   display: (screen) => screen.getPrimaryDisplay(),
   top: ({ bounds }) => bounds.y,
-  inFront, jump,
-  canType: () => false, // Windows Terminal lets nobody type into a tab that is not in front
+  inFront, jump, canType, type,
   rememberForeground: win32.rememberForeground,
   restoreForeground: win32.restoreForeground,
 };
