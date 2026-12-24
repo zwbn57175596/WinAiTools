@@ -60,6 +60,7 @@ function render() {
 
   const idle = view.autoHide ? "tucked" : "pill";
   setMode(opened ? "open" : view.banner ? "banner" : view.rows.length ? idle : "hidden");
+  catchClicks();
   root.toggleAttribute("data-waiting", Boolean(view.banner));
   root.toggleAttribute("data-detail", Boolean(selected));
 
@@ -295,12 +296,25 @@ function stopTyping() {
   if (!pointerInside) pointerAt(false);
 }
 
-// --- mouse: clicks go to whatever is underneath, except on the opened panel
+// --- mouse: clicks go to whatever is underneath, except on the panel and the collapsed bar
 
 function setInteractive(value) {
   if (interactive === value) return;
   interactive = value;
   overlay.setInteractive(value);
+}
+
+/** The tucked line only reacts to resting on it: it is easily hit on the way to a browser tab. */
+function catchClicks() {
+  setInteractive(pointerInside && !["tucked", "hidden"].includes(root.dataset.mode));
+}
+
+function open() {
+  clearTimeout(openTimer);
+  openTimer = null;
+  opened = true;
+  shell.classList.remove("arrive");
+  render();
 }
 
 function close() {
@@ -312,17 +326,11 @@ function close() {
 
 function pointerAt(inside) {
   pointerInside = inside;
-  if (opened) setInteractive(inside);
+  catchClicks();
   if (inside) {
     clearTimeout(closeTimer);
     closeTimer = null;
-    if (!opened) openTimer ??= setTimeout(() => {
-      openTimer = null;
-      opened = true;
-      shell.classList.remove("arrive");
-      setInteractive(true);
-      render();
-    }, OPEN_AFTER);
+    if (!opened) openTimer ??= setTimeout(open, OPEN_AFTER);
     return;
   }
   clearTimeout(openTimer);
@@ -337,6 +345,11 @@ function pointerAt(inside) {
 
 document.addEventListener("mousemove", (event) => pointerAt(shell.contains(event.target)));
 document.addEventListener("mouseleave", () => pointerAt(false));
+shell.addEventListener("click", (event) => {
+  if (opened || !interactive) return;
+  event.stopPropagation(); // the first click only opens
+  open();
+}, true);
 
 // --- sound
 
