@@ -1,6 +1,7 @@
 import json
 import os
 import pty
+import re
 import subprocess
 import sys
 import time
@@ -10,6 +11,7 @@ import pytest
 from conftest import events, names
 
 import overlay_hook
+import processes
 from overlay_hook import describe, detail, run
 
 HOOK = Path(__file__).resolve().parents[1] / "overlay_hook.py"
@@ -318,7 +320,7 @@ def at_terminal():
     line = b""
     while not line.endswith(b"\n"):
         line += os.read(master, 100)
-    yield pid, int(line.decode().strip().removeprefix("/dev/pts/"))
+    yield pid, int(re.search(r"\d+$", line.decode().strip())[0])  # /dev/pts/3 or /dev/ttys003
     os.kill(pid, 9)
     os.waitpid(pid, 0)
     os.close(master)
@@ -331,7 +333,7 @@ def test_terminal_number(at_terminal):
 
 def test_no_terminal_number_where_windows_terminal_would_not_see_it(at_terminal):
     pid, _ = at_terminal
-    assert overlay_hook.terminal(pid, {}) is None
+    assert processes.MAC or overlay_hook.terminal(pid, {}) is None
     assert overlay_hook.terminal(pid, {"WT_SESSION": "x", "TMUX": "y"}) is None
     assert overlay_hook.terminal(None, {"WT_SESSION": "x"}) is None
     assert overlay_hook.terminal(2**22 + 1, {"WT_SESSION": "x"}) is None

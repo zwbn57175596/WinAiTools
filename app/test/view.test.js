@@ -103,12 +103,37 @@ test("reduced motion means no movement at all", async () => {
 
 test("passing over it quickly does not open it", async () => {
   await push(view(row()));
+  await until(() => page.evaluate(() => document.getAnimations().length), 0); // it is still dropping in
   await page.mouse.move(220, 10);
   await page.waitForTimeout(150);
   await page.mouse.move(220, 500);
   await page.waitForTimeout(400);
   assert.equal(await mode(), "banner");
+  assert.deepEqual(await calls("setInteractive"), [[true], [false]]); // a click on the way would have opened it
+});
+
+for (const [name, level] of [["pill", "busy"], ["banner", "need"]]) test(`a click on the ${name} opens it at once, instead of reaching what is underneath`, async () => {
+  await push(view(row({ level, card: level === "need" ? permission() : null })));
+  await until(() => page.evaluate(() => document.getAnimations().length), 0);
+  assert.equal(await mode(), name);
+  await page.mouse.move(220, 10);
+  assert.deepEqual([await mode(), await calls("setInteractive")], [name, [[true]]]); // long before it opens by itself
+  await page.mouse.click(220, 10);
+  assert.equal(await mode(), "open");
+  assert.equal(await page.locator("#detail .actions").count(), 0); // that click did nothing else
+  await page.mouse.move(220, 590);
+  await until(mode, name);
+  await until(() => calls("setInteractive"), [[true], [false]]);
+});
+
+test("a tucked line lets clicks through, because it is easily hit on the way to a tab", async () => {
+  await push({ ...view(row({ level: "busy" })), autoHide: true });
+  assert.equal(await mode(), "tucked");
+  await page.mouse.move(220, 1);
+  await page.mouse.click(220, 1);
+  assert.equal(await mode(), "tucked");
   assert.deepEqual(await calls("setInteractive"), []);
+  await until(mode, "open");
 });
 
 test("hovering opens the list, leaving closes it and lets clicks through again", async () => {
@@ -225,6 +250,29 @@ test("reply: Enter while choosing Chinese characters does not send", async () =>
   await page.getByRole("textbox").evaluate((box) =>
     box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })));
   assert.deepEqual(await calls("answer"), []);
+});
+
+test("reply: says so where it cannot stand for the user's consent", async () => {
+  await openCard({ ...reply(), asUser: true });
+  assert.equal(await page.locator(".hint").count(), 0);
+  await push(view());
+  await openCard({ ...reply(), asUser: false });
+  await until(() => page.locator(".hint").count(), 1);
+  assert.match(await page.locator(".hint").textContent(), /不能代表你同意/);
+});
+
+test("reply: a reason for not sending is shown, and the words stay", async () => {
+  await openCard(reply());
+  await page.getByRole("textbox").click();
+  await page.keyboard.type("yes");
+  await page.evaluate(() => { window.accept = false; });
+  await page.keyboard.press("Enter");
+  await until(() => page.locator(".notice").count(), 1);
+  await page.evaluate(() => { window.accept = "终端里有字"; });
+  await button("发送").click();
+  await until(() => page.locator(".notice").textContent(), "终端里有字");
+  assert.equal(await page.locator(".notice").count(), 1);
+  assert.equal(await page.getByRole("textbox").inputValue(), "yes");
 });
 
 test("reply: nothing is sent for blank text", async () => {

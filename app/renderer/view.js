@@ -60,6 +60,7 @@ function render() {
 
   const idle = view.autoHide ? "tucked" : "pill";
   setMode(opened ? "open" : view.banner ? "banner" : view.rows.length ? idle : "hidden");
+  catchClicks();
   root.toggleAttribute("data-waiting", Boolean(view.banner));
   root.toggleAttribute("data-detail", Boolean(selected));
 
@@ -241,7 +242,9 @@ function drawReply({ card, level, session, source }) {
       reply();
     }
   });
-  return [el("div", { className: "body", textContent: card.text || "已完成" }), box,
+  // A hook passes it on, and agents do not take what a hook says for the user's word.
+  const hint = card.asUser ? [] : [el("div", { className: "hint", textContent: "在这里回复只作为提示送达，不能代表你同意。要表示同意，请到终端里回复。" })];
+  return [el("div", { className: "body", textContent: card.text || "已完成" }), box, ...hint,
     el("div", { className: "actions" }, action("发送", reply, "main"), action(`跳到${home(source)}`.trim(), () => jump(session)), ...dismissal(level))];
 }
 
@@ -271,12 +274,13 @@ function dismissal(level) {
 }
 
 async function send(card, kind, extra = {}) {
-  const sent = await overlay.answer(card.id, kind, extra);
-  if (sent) stopTyping();
-  else if (!document.querySelector(".notice")) {
-    $("detail").append(el("div", { className: "notice", textContent: "这个请求已经失效或没有送达。可以再点一次，不行就到会话里处理。" }));
+  const answer = await overlay.answer(card.id, kind, extra);
+  if (answer === true) stopTyping();
+  else {
+    document.querySelector(".notice")?.remove();
+    $("detail").append(el("div", { className: "notice", textContent: answer || "这个请求已经失效或没有送达。可以再点一次，不行就到会话里处理。" }));
   }
-  return sent;
+  return answer === true;
 }
 
 // --- keyboard: borrowed only while the user types
@@ -295,12 +299,25 @@ function stopTyping() {
   if (!pointerInside) pointerAt(false);
 }
 
-// --- mouse: clicks go to whatever is underneath, except on the opened panel
+// --- mouse: clicks go to whatever is underneath, except on the panel and the collapsed bar
 
 function setInteractive(value) {
   if (interactive === value) return;
   interactive = value;
   overlay.setInteractive(value);
+}
+
+/** The tucked line only reacts to resting on it: it is easily hit on the way to a browser tab. */
+function catchClicks() {
+  setInteractive(pointerInside && !["tucked", "hidden"].includes(root.dataset.mode));
+}
+
+function open() {
+  clearTimeout(openTimer);
+  openTimer = null;
+  opened = true;
+  shell.classList.remove("arrive");
+  render();
 }
 
 function close() {
@@ -312,17 +329,11 @@ function close() {
 
 function pointerAt(inside) {
   pointerInside = inside;
-  if (opened) setInteractive(inside);
+  catchClicks();
   if (inside) {
     clearTimeout(closeTimer);
     closeTimer = null;
-    if (!opened) openTimer ??= setTimeout(() => {
-      openTimer = null;
-      opened = true;
-      shell.classList.remove("arrive");
-      setInteractive(true);
-      render();
-    }, OPEN_AFTER);
+    if (!opened) openTimer ??= setTimeout(open, OPEN_AFTER);
     return;
   }
   clearTimeout(openTimer);
@@ -337,6 +348,11 @@ function pointerAt(inside) {
 
 document.addEventListener("mousemove", (event) => pointerAt(shell.contains(event.target)));
 document.addEventListener("mouseleave", () => pointerAt(false));
+shell.addEventListener("click", (event) => {
+  if (opened || !interactive) return;
+  event.stopPropagation(); // the first click only opens
+  open();
+}, true);
 
 // --- sound
 

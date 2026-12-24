@@ -8,10 +8,13 @@ const os = require("node:os");
 const path = require("node:path");
 
 const MAIN = path.join(__dirname, "../main.js");
+const DISPLAYS = [{ id: 1, bounds: { x: 0, y: 0, width: 1536 }, workArea: { x: 0, y: 38, width: 1536 } },
+  { id: 2, bounds: { x: -2000, y: 0, width: 2000 }, workArea: { x: -2000, y: 30, width: 2000 } }];
 
-async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail, agy = "unavailable", agyFail } = {}) {
+async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail, agy = "unavailable", agyFail, platform = "win32" } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "main-"));
-  const root = path.join(home, "WinAiTools", "overlay");
+  t.mock.method(os, "homedir", () => home); // never the real one: the overlay may be in use on this computer
+  const root = path.join(home, ...(platform === "darwin" ? ["Library", "Application Support"] : []), "WinAiTools", "overlay");
   fs.mkdirSync(root, { recursive: true });
   prepare?.(root);
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
@@ -48,16 +51,18 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
     isVisible() { return this.calls.findLast(([name]) => name === "showInactive" || name === "hide")?.[0] === "showInactive"; }
   }
   const app = Object.assign(new EventEmitter(), {
-    setPath() {}, getAppPath: () => "C:\\app", commandLine: { appendSwitch: (name, value) => { world.switches[name] = value; } }, quit: () => { world.quits++; },
+    setPath() {}, getAppPath: () => "C:\\app", setActivationPolicy: (policy) => { world.policy = policy; }, commandLine: { appendSwitch: (name, value) => { world.switches[name] = value; } }, quit: () => { world.quits++; },
     requestSingleInstanceLock: () => lock, whenReady: () => Promise.resolve(), getLoginItemSettings: () => ({}), setLoginItemSettings: (item) => world.login.push(item.openAtLogin),
     getVersion: () => version, isPackaged: true });
   const electron = { app, BrowserWindow, Menu: { buildFromTemplate: (items) => items },
     Tray: class { setToolTip() {} setContextMenu(menu) { world.menu = menu; } },
     dialog: { showMessageBox: async (options) => { world.dialogs.push(options); return { response: choose }; } }, nativeImage: { createFromBitmap: () => ({}) },
     powerMonitor: new EventEmitter(), ipcMain: { handle: (name, fn) => { (world.ipc ??= {})[name] = (...args) => fn({}, ...args); } },
-    screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1536 } }) }) };
+    screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => DISPLAYS[0], getCursorScreenPoint: () => world.mouse ?? { x: 10, y: 10 },
+      getDisplayNearestPoint: ({ x }) => DISPLAYS[x < 0 ? 1 : 0] }) };
   const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: (window) => { world.focused.push(window ?? "any"); return world.focusable; },
     focusIde: (folder) => { world.ideFocused.push(folder); return world.ide; } };
+  const iterm = { canType: (about) => Boolean(world.typed) && about?.app === "iterm", type: async (about, text, report) => { world.typed.push([about.tty, text]); await world.typing; if (world.typeError) report(world.typeError); return world.typeProblem ?? ""; } };
   const tabs = { selectTab: async (tty) => {
     world.tabs.push(tty);
     if (world.tabWindow instanceof Error) throw world.tabWindow;
@@ -65,18 +70,22 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   } };
 
   const load = Module._load;
-  const saved = { argv: process.argv, env: process.env.LOCALAPPDATA };
+  const saved = { argv: process.argv, env: process.env.LOCALAPPDATA, platform: Object.getOwnPropertyDescriptor(process, "platform") };
+  const objc = { frontmost: () => ({ id: world.exe, pid: 1 }), clickWithoutActivating() {}, showsFullScreen: () => Boolean(world.fullScreen) };
+  const child = { execFile: (file, args, _options, done) => { world.asked = (world.asked ?? 0) + 1; world.reply = (stdout) => done(null, { stdout }); } };
   const listeners = process.listeners("uncaughtException"), rejections = process.listeners("unhandledRejection");
-  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
+  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/iterm") ? iterm : name.endsWith("/objc") ? objc : name === "node:child_process" && platform === "darwin" ? child : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
   process.argv = ["electron", "app", ...argv];
   process.env.LOCALAPPDATA = home;
-  delete require.cache[MAIN];
+  Object.defineProperty(process, "platform", { ...saved.platform, value: platform });
+  for (const file of [MAIN, ...["desktop", "windows", "mac"].map((name) => path.join(__dirname, `../src/${name}.js`))]) delete require.cache[file];
   try {
     require(MAIN);
     await settle();
   } finally {
     Module._load = load;
     process.argv = saved.argv;
+    Object.defineProperty(process, "platform", saved.platform);
     if (saved.env === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = saved.env;
     for (const l of process.listeners("uncaughtException")) if (!listeners.includes(l)) process.off("uncaughtException", l);
     for (const l of process.listeners("unhandledRejection")) if (!rejections.includes(l)) process.off("unhandledRejection", l);
@@ -201,6 +210,54 @@ test("a prompt that the terminal shows as well, and a reply, stay in the overlay
   w.put("requests/reply-s2-0000aaaa.json", { v: 1, id: "reply-s2-0000aaaa", type: "reply", session: "s2", cwd: "/w/q", source: "agy" });
   t.mock.timers.tick(1000);
   assert.deepEqual(answered(w), []);
+});
+
+const waiting = { v: 1, id: "reply-s1-0000aaaa", type: "reply", session: "s1", cwd: "/w/p", tty: 3, app: "iterm" };
+const replyCard = (w) => w.windows[0].sent.findLast(([channel]) => channel === "view")[1].rows[0].card;
+async function waitingForReply(t, platform) {
+  const w = await launch(t, { platform });
+  w.typed = [];
+  w.put("requests/reply-s1-0000aaaa.json", waiting);
+  t.mock.timers.tick(500);
+  return w;
+}
+
+test("on a Mac a reply is typed into the session's terminal, not handed to the hook", async (t) => {
+  const w = await waitingForReply(t, "darwin");
+  assert.equal(replyCard(w).asUser, true);
+  assert.equal(await w.ipc.answer(waiting.id, "reply", { text: "可以" }), true);
+  assert.deepEqual([w.typed, answered(w)], [[[3, "可以"]], []]);
+  assert.equal(replyCard(w), null);
+});
+
+test("a reply that could not be typed says why and can be sent again", async (t) => {
+  const w = await waitingForReply(t, "darwin");
+  w.typeProblem = "终端里有字";
+  assert.equal(await w.ipc.answer(waiting.id, "reply", { text: "可以" }), "终端里有字");
+  assert.equal(replyCard(w).id, waiting.id);
+  w.typeProblem = "";
+  assert.equal(await w.ipc.answer(waiting.id, "reply", { text: "可以" }), true);
+  assert.equal(w.typed.length, 2);
+});
+
+test("a reply is typed only once, and only while the session waits for it", async (t) => {
+  const w = await waitingForReply(t, "darwin");
+  let done;
+  w.typing = new Promise((resolve) => { done = resolve; });
+  const first = w.ipc.answer(waiting.id, "reply", { text: "可以" });
+  assert.match(await w.ipc.answer(waiting.id, "reply", { text: "可以" }), /正在/);
+  done();
+  assert.equal(await first, true);
+  fs.rmSync(path.join(w.root, "requests", "reply-s1-0000aaaa.json"));
+  assert.equal(await w.ipc.answer(waiting.id, "reply", { text: "可以" }), false);
+  assert.equal(w.typed.length, 1);
+});
+
+test("where nothing can be typed, the hook still passes the reply on", async (t) => {
+  const w = await waitingForReply(t, "win32");
+  assert.equal(replyCard(w).asUser, false);
+  assert.equal(await w.ipc.answer(waiting.id, "reply", { text: "可以" }), true);
+  assert.deepEqual([w.typed, answered(w)], [[], ["reply"]]);
 });
 
 test("the window is shown once and never hidden, or it would stop taking clicks", async (t) => {
@@ -463,6 +520,115 @@ test("--uninstall disconnects, drops the login item and quits, even if WSL fails
     await w.settle();
     assert.deepEqual(w.agy, ["disconnect"]);
     assert.deepEqual([w.wsl, w.login, w.quits, w.windows.length, w.dialogs.length], [["disconnect"], [false], 1, 0, 0]);
+    t.mock.timers.reset();
+  }
+});
+
+test("on a Mac it stays out of the Dock and sits below the menu bar, on every desktop", async (t) => {
+  const w = await launch(t, { platform: "darwin", hooks: "absent" });
+  const calls = Object.fromEntries(w.windows[0].calls.map(([name, ...args]) => [name, args]));
+  assert.deepEqual([w.policy, w.windows[0].options.type, calls.setBounds[0].y], ["accessory", "panel", 38]);
+  assert.equal(calls.setVisibleOnAllWorkspaces[1].visibleOnFullScreen, true);
+  assert.equal(w.windows[0].options.enableLargerThanScreen, true); // or macOS keeps it off the top edge
+  assert.equal(w.dialogs[0].message, "要连接 Claude Code 吗？");
+});
+
+const placed = (w) => w.windows[0].calls.filter(([name]) => name === "setBounds").map(([, { x, y }]) => [x, y]);
+const polls = (t, times) => { for (let i = 0; i < times; i++) t.mock.timers.tick(250); };
+const MAIN_DISPLAY = [548, 38], OTHER_DISPLAY = [-1220, 30];
+
+test("on a Mac it follows the mouse to another display, once it stays there", async (t) => {
+  const w = await launch(t, { platform: "darwin" });
+  assert.deepEqual(placed(w), [MAIN_DISPLAY]);
+  w.mouse = { x: -5, y: 10 };
+  polls(t, 1);
+  w.mouse = { x: 5, y: 10 }; // only passing by
+  polls(t, 4);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY]);
+  w.mouse = { x: -5, y: 10 };
+  polls(t, 4);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY, OTHER_DISPLAY]);
+});
+
+test("on a Mac it stays where the user is typing a reply", async (t) => {
+  const w = await launch(t, { platform: "darwin" });
+  await w.ipc.setTyping(true);
+  w.mouse = { x: -5, y: 10 };
+  polls(t, 8);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY]);
+  await w.ipc.setTyping(false);
+  polls(t, 4);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY, OTHER_DISPLAY]);
+});
+
+test("on a Mac it moves to the top edge for a full-screen program, and back, but not under the mouse", async (t) => {
+  const w = await launch(t, { platform: "darwin" });
+  w.fullScreen = true;
+  await w.ipc.setInteractive(true);
+  polls(t, 8);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY]);
+  await w.ipc.setInteractive(false);
+  polls(t, 4);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY, [548, 0]]);
+  w.fullScreen = false;
+  polls(t, 4);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY, [548, 0], MAIN_DISPLAY]);
+});
+
+test("on Windows it stays on the main display", async (t) => {
+  const w = await launch(t);
+  w.mouse = { x: -5, y: 10 };
+  polls(t, 8);
+  assert.equal(placed(w).length, 1);
+});
+
+test("on a Mac a question goes back to the program it came from", async (t) => {
+  const w = await launch(t, { platform: "darwin", exe: "com.apple.Terminal" });
+  const root = path.join(w.home, "Library/Application Support/WinAiTools/overlay");
+  const answers = () => fs.readdirSync(path.join(root, "answers"));
+  fs.writeFileSync(path.join(root, "requests/question-s1-0000aaaa.json"), JSON.stringify({ ...question, app: "com.googlecode.iterm2", blocking: true }));
+  t.mock.timers.tick(500);
+  assert.deepEqual(answers(), []);
+  w.exe = "com.googlecode.iterm2";
+  t.mock.timers.tick(250);
+  assert.deepEqual(answers(), ["question-s1-0000aaaa.json"]);
+});
+
+test("the end of a turn rings, wherever the user is looking, unless that is switched off", async (t) => {
+  const w = await launch(t, { exe: "windowsterminal.exe" });
+  const rings = () => w.windows[0].sent.filter(([channel]) => channel === "chime").length;
+  const turn = (n) => {
+    w.put(`events/${n}.json`, { kind: "stop", session: `s${n}`, cwd: "/w/p", text: "好了。" });
+    t.mock.timers.tick(20_000);
+  };
+  turn(1);
+  assert.equal(rings(), 1);
+  const item = () => w.menu.find((entry) => entry.label === "干完也响");
+  assert.equal(item().checked, true);
+  item().click({ checked: false });
+  turn(2);
+  assert.equal(rings(), 1);
+  assert.equal(item().checked, false);
+  item().click({ checked: true });
+  t.mock.timers.tick(20_000);
+  assert.equal(rings(), 1, "turns that ended before stay silent");
+  turn(3);
+  assert.equal(rings(), 2);
+});
+
+test("on a Mac a question waits until it is known which tab is in front", async (t) => {
+  for (const [front, expected, rings] of [["/dev/ttys003", ["question-s1-0000aaaa.json"], 0], ["/dev/ttys012", [], 1]]) {
+    const w = await launch(t, { platform: "darwin", exe: "com.googlecode.iterm2" });
+    const root = path.join(w.home, "Library/Application Support/WinAiTools/overlay");
+    fs.writeFileSync(path.join(root, "requests/question-s1-0000aaaa.json"), JSON.stringify({ ...question, app: "com.googlecode.iterm2", tty: 3 }));
+    t.mock.timers.tick(250);
+    const answers = () => fs.readdirSync(path.join(root, "answers"));
+    assert.deepEqual([answers(), w.asked], [[], 1]);
+    w.reply(`${front}\n`);
+    await w.settle();
+    t.mock.timers.tick(250);
+    assert.deepEqual(answers(), expected);
+    assert.equal(w.windows[0].sent.filter(([channel]) => channel === "chime").length, rings);
     t.mock.timers.reset();
   }
 });

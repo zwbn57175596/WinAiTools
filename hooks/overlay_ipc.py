@@ -3,6 +3,8 @@
 See docs/superpowers/plans/2026-12-19-session-overlay.md for the file formats.
 """
 
+from __future__ import annotations  # macOS comes with Python 3.9
+
 import json
 import os
 import secrets

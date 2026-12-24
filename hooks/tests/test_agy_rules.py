@@ -125,3 +125,22 @@ def test_load_refuses_broken_files(tmp_path, name, content):
     put(tmp_path / name, content)
     with pytest.raises(ValueError):
         load(tmp_path, "/w")
+
+
+RUN = [{"matcher": "run_command", "hooks": [{"type": "command", "command": "~/judge.py"}]}]
+
+
+@pytest.mark.parametrize("groups, certain", [
+    ({}, True),
+    ({"winaitools": {"PreToolUse": RUN}}, True),
+    ({"notes": {"Stop": [{"type": "command", "command": "x"}], "PreToolUse": []}}, True),
+    ({"judge": {"PreToolUse": RUN, "enabled": False}}, True),
+    ({"judge": {"PreToolUse": RUN}}, False),
+    ({"winaitools": {"PreToolUse": RUN}, "judge": {"PreToolUse": RUN}}, False),
+])
+def test_a_prompt_is_not_certain_when_another_hook_may_decide(tmp_path, groups, certain):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/hooks.json").write_text(json.dumps(groups))
+    settings = load(tmp_path, "/w/proj")
+    assert will_ask("run_command", {"CommandLine": "echo hello"}, "", settings) is certain
+    assert will_ask("mcp_db_query", {}, "", settings) is certain

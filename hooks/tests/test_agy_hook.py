@@ -12,6 +12,7 @@ import pytest
 from conftest import events, names
 
 import agy_hook
+import processes
 from agy_hook import State, on_hook, on_status
 
 HOOK = Path(__file__).resolve().parents[1] / "agy_hook.py"
@@ -382,7 +383,7 @@ def test_a_cancelled_hook_takes_its_request_back(box, agy):
     do(agy, "hook", RUN, wait=False)
     waiting(box, "permission")
     [pid] = [int(p) for p in subprocess.run(["pgrep", "-f", f"{HOOK} hook"], capture_output=True, text=True).stdout.split()
-             if Path(f"/proc/{p}/comm").read_text().startswith("python")]
+             if processes.find(int(p)).name.lower().startswith("python")]
     os.kill(pid, signal.SIGTERM)
     while agy.stdout.readline() != "done\n":
         pass

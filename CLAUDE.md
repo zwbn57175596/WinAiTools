@@ -11,7 +11,9 @@ npm --prefix app test                                  # overlay (view tests nee
 node --test --test-name-pattern "subagent" app/test/store.test.js   # one overlay test
 scripts/deploy.sh                                      # development copy: sync to Windows and restart; --stop only stops it
 scripts/build-installer.sh                             # NSIS installer into dist/
-python3 hooks/install.py install                       # copies hooks to ~/.local/share/winaitools and edits ~/.claude/settings.json
+scripts/build-mac.sh                                   # macOS app into dist/; runs on a Mac only
+uv run --no-project --python 3.9 --with pytest python -m pytest hooks/tests -q   # macOS comes with Python 3.9
+python3 hooks/install.py install                       # copies hooks to ~/.local/share/winaitools and edits settings.json in ~/.claude and every ~/.claude-*
 python3 hooks/install.py install agy                   # the same for Antigravity's CLI, in ~/.gemini; also uninstall and status
 ```
 
@@ -23,12 +25,15 @@ The installed overlay and the development copy share `%LOCALAPPDATA%\WinAiTools`
 
 Hooks (`hooks/`, Python stdlib only, run in WSL) and the overlay (`app/`, Electron, runs on Windows) share a folder of JSON files. The file formats are in `docs/superpowers/plans/2026-12-19-session-overlay.md`.
 
-- `overlay_hook.py` has four modes. `event` reports and exits. `question` (PreToolUse on AskUserQuestion) and `permission` block until the overlay answers. `stop` uses `asyncRewake`: it waits in the background and exits 2 with the user's reply on stderr, which wakes the idle session.
-- `agy_hook.py` does the same for Antigravity's CLI (`agy`). Its `status` mode runs as agy's status line command and keeps a state file per agy process; without that file (`agy -p`) its hooks do nothing. `agy_rules.py` tells whether agy would certainly prompt; only then does the overlay show approve / deny. A detached `watch` process reports when agy quits.
+- `overlay_hook.py` has four modes. `event` reports and exits. `question` (PreToolUse on AskUserQuestion) and `permission` block until the overlay answers. `stop` uses `asyncRewake`: it waits in the background and exits 2 with the user's reply on stderr, which wakes the idle session. Claude Code marks that text as not being user input, so it does not count as the user's consent (`agy` does the same). Where it can, the overlay therefore types the reply into the session's terminal instead (`app/src/iterm.js`, iTerm2 only); it presses Enter only after it has seen the reply, and nothing else, in the input box.
+- `agy_hook.py` does the same for Antigravity's CLI (`agy`). Its `status` mode runs as agy's status line command and keeps a state file per agy process; without that file (`agy -p`) its hooks do nothing. `agy_rules.py` tells whether agy would certainly prompt; only then does the overlay show approve / deny. If somebody else's `PreToolUse` hook is there, it never is certain: that hook may allow the call. A detached `watch` process reports when agy quits.
 - The Antigravity IDE runs `agy --hub` in WSL and reads the same hooks. `agy_hook.py` recognises it by its command line, never waits there except for a question, and starts one `watch-ide` process per IDE (`agy_ide.py`), which reads Antigravity's databases read-only to notice waiting approvals and interrupts. Their format is internal: whatever cannot be read may only cost the alert.
 - Requests with `blocking: true` are not visible in the terminal while the hook waits, so `main.js` releases them as soon as the program they came from (terminal or IDE) is in front.
 - A hook that gets no valid answer prints nothing and exits 0, so the terminal takes over. Never turn that into an approval.
 - `app/main.js` polls `mailbox.js`, feeds `store.js` (session states, what to show) and `chime.js` (when to ring), and sends the view to `renderer/view.js`. `store`, `chime`, `question` and `mailbox` do not use Electron, so they are tested with plain Node.
+- What differs between Windows and macOS is in `app/src/windows.js` and `app/src/mac.js` (same exports, chosen by `desktop.js`) and in `hooks/processes.py`. On a Mac, real sessions were driven by a script and a person tried it with fake ones; what is still untried, the checklist and results are in `docs/superpowers/specs/2026-12-24-macos-design.md`. Hooks must keep working on Python 3.9.
+- `inFront` may answer `null` on macOS: the terminal has not said yet which tab is in front. Decide on a later tick; never treat it as yes or no.
+- On macOS messages also carry `app`, the identifier of the program a session runs in, from the inherited `__CFBundleIdentifier`.
 - `app/src/tabs.js` switches to a session's Windows Terminal tab: hooks report the session's `/dev/pts` number, the script shows a unique progress value there and finds the tab with it through UI Automation. Tab titles are useless, because Ubuntu's profile suppresses them.
 - `app/src/connection.js` runs `hooks/install.py` inside the default WSL distribution. `main.js` does this only on the first start, after an update, or from the tray menu, so that logging in does not start WSL.
 - `app/build/installer.nsh` runs the overlay with `--uninstall` to remove the hooks, except when an update runs the old uninstaller. It waits until the program file can be deleted, because Electron's helper processes hold files for a moment.

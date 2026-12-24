@@ -4,6 +4,8 @@ Being wrong is harmless in both directions: a card too many costs a click, and w
 asks in the terminal. The rules are at https://antigravity.google/docs/permissions.
 """
 
+from __future__ import annotations  # macOS comes with Python 3.9
+
 import json
 import re
 import shlex
@@ -14,6 +16,7 @@ KINDS = ("allow", "ask", "deny")
 SEPARATORS = {"&&", "||", ";", "|"}
 OPAQUE = re.compile(r"[`\n<>(){}]|(?<!&)&(?!&)")  # may run or write more than its first words say
 DEFAULT_PERMISSION = "request-review"
+OUR_GROUP = "winaitools"  # the name of our hooks in hooks.json
 
 
 @dataclass
@@ -22,6 +25,7 @@ class Settings:
     allow: list[str]
     ask: list[str]
     deny: list[str]
+    others_decide: bool = False  # somebody else's hook looks at tool calls too and may allow them
 
 
 def load(gemini: Path, cwd: str) -> Settings:
@@ -37,11 +41,16 @@ def load(gemini: Path, cwd: str) -> Settings:
         for kind in KINDS:
             listed = grant.get(kind) if isinstance(grant, dict) else None
             rules[kind] += [rule for rule in listed if isinstance(rule, str)] if isinstance(listed, list) else []
-    return Settings(permission, **rules)
+    return Settings(permission, **rules, others_decide=_others_decide(_read(gemini / "config" / "hooks.json")))
+
+
+def _others_decide(hooks: dict) -> bool:
+    return any(group.get("PreToolUse") and group.get("enabled", True)
+               for name, group in hooks.items() if name != OUR_GROUP and isinstance(group, dict))
 
 
 def will_ask(tool: str, args: dict, mode: str, settings: Settings) -> bool:
-    if mode == "auto" or settings.permission != DEFAULT_PERMISSION:
+    if settings.others_decide or mode == "auto" or settings.permission != DEFAULT_PERMISSION:
         return False
     if tool == "run_command":
         line = args.get("CommandLine")

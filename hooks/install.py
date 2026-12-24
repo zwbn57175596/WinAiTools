@@ -2,7 +2,10 @@
 
 Usage: python3 hooks/install.py <install|uninstall|status> [claude|agy]
 Only touches entries whose command runs our own hook script. Both agents share the installed scripts.
+Claude Code keeps every account in a folder of its own (CLAUDE_CONFIG_DIR); all that are found are treated alike.
 """
+
+from __future__ import annotations  # macOS comes with Python 3.9
 
 import copy
 import json
@@ -12,11 +15,13 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Mapping
+
+import processes
 
 SOURCE = Path(__file__).resolve().parent
-FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_ide.py", "agy_rules.py")
+FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_ide.py", "agy_rules.py", "processes.py")
 MARKER = "winaitools/hooks/overlay_hook.py"
-SETTINGS = Path.home() / ".claude" / "settings.json"
 HOME = Path.home() / ".local" / "share" / "winaitools"
 
 BACKGROUND = {"async": True}
@@ -72,6 +77,21 @@ def status(settings: Path, home: Path, overlay_dir: Path) -> str:
     if _without_ours(data) == data:
         return "absent"
     return "connected" if _with_ours(data, home) == data and files_current(home, overlay_dir) else "outdated"
+
+
+def settings_files(user_home: Path, environ: Mapping[str, str]) -> list[Path]:
+    """The settings of every Claude Code account: ~/.claude, each ~/.claude-* in use, and CLAUDE_CONFIG_DIR."""
+    accounts = [folder for folder in sorted(user_home.glob(".claude-*"))
+                if any((folder / name).is_file() for name in ("settings.json", ".claude.json"))]
+    folders = [user_home / ".claude", *accounts]
+    if environ.get("CLAUDE_CONFIG_DIR"):
+        folders.append(Path(environ["CLAUDE_CONFIG_DIR"]))
+    return list(dict.fromkeys(folder / "settings.json" for folder in folders))
+
+
+def combined(states: list[str]) -> str:
+    """One state for all accounts. "outdated" makes the overlay connect the ones that are missing."""
+    return states[0] if len(set(states)) == 1 else "outdated"
 
 
 def _config(overlay_dir: Path) -> str:
@@ -164,6 +184,8 @@ def save(settings: Path, before: dict, after: dict) -> Path | None:
 def overlay_dir() -> Path:
     if "WINAITOOLS_OVERLAY_DIR" in os.environ:  # for trying things out next to a running overlay
         return Path(os.environ["WINAITOOLS_OVERLAY_DIR"])
+    if processes.MAC:
+        return Path.home() / "Library" / "Application Support" / "WinAiTools" / "overlay"
     local = subprocess.run(["cmd.exe", "/c", "echo %LOCALAPPDATA%"], cwd="/mnt/c", capture_output=True, text=True, check=True).stdout.strip()
     root = subprocess.run(["wslpath", "-u", local], capture_output=True, text=True, check=True).stdout.strip()
     return Path(root) / "WinAiTools" / "overlay"
@@ -173,26 +195,28 @@ def main() -> None:
     import install_agy
 
     action, agent = (sys.argv[1:] + ["claude"])[:2] if len(sys.argv) in (2, 3) else ("", "")
-    agents = {"claude": (sys.modules[__name__], SETTINGS), "agy": (install_agy, install_agy.GEMINI)}
-    if agent not in agents:
+    agents = {"claude": (sys.modules[__name__], settings_files(Path.home(), os.environ)), "agy": (install_agy, [install_agy.GEMINI])}
+    if agent not in agents or action not in ("install", "uninstall", "status"):
         sys.exit(__doc__)
-    ours, place = agents[agent]
+    ours, places = agents[agent]
+    folder = overlay_dir()
+    state = combined([ours.status(place, HOME, folder) for place in places])  # stops here if any of them cannot be read
     if action == "status":
-        print(ours.status(place, HOME, overlay_dir()))
+        print(state)
         return
     if action == "install":
-        backup = ours.install(place, HOME, overlay_dir())
-    elif action == "uninstall":
-        [other] = [agents[name] for name in agents if name != agent]
-        backup = ours.uninstall(place, HOME, keep_files=_in_use(*other))
+        backups = [ours.install(place, HOME, folder) for place in places]
     else:
-        sys.exit(__doc__)
-    print(f"完成。原配置备份在 {backup}" if backup else "完成，配置没有变化。")
+        [other] = [agents[name] for name in agents if name != agent]
+        shared = _in_use(*other)
+        backups = [ours.uninstall(place, HOME, keep_files=shared or place != places[-1]) for place in places]
+    saved = "、".join(str(backup) for backup in backups if backup)
+    print(f"完成。原配置备份在 {saved}" if saved else "完成，配置没有变化。")
 
 
-def _in_use(other, place: Path) -> bool:
+def _in_use(other, places: list[Path]) -> bool:
     try:
-        return other.status(place, HOME, Path()) in ("connected", "outdated")
+        return any(other.status(place, HOME, Path()) in ("connected", "outdated") for place in places)
     except SystemExit:
         return True  # its settings cannot be read, so its hooks may still be there
 

@@ -4,6 +4,8 @@ Usage: overlay_hook.py <event|question|permission|stop>, with the hook JSON on s
 Whatever goes wrong, it prints nothing and exits 0, so the terminal handles the prompt.
 """
 
+from __future__ import annotations  # macOS comes with Python 3.9
+
 import hashlib
 import json
 import os
@@ -12,6 +14,7 @@ import sys
 from pathlib import Path
 from typing import Callable, Mapping
 
+import processes
 from overlay_ipc import Mailbox, overlay_root
 
 DECISION_SECONDS = 7200
@@ -19,7 +22,6 @@ REPLY_SECONDS = 43200
 TEXT_LIMIT = 100_000  # whole messages: cutting one inside a code block would hide the question after it
 REPLY_POLL = 0.5
 NOTHING = (0, "", "")
-PTS_MAJOR = 136
 SHELLS = {"sh", "bash", "dash", "zsh"}
 
 EVENT_KINDS = {
@@ -174,8 +176,8 @@ def _text(value) -> str:
 
 
 def _common(payload: dict) -> dict:
-    tty = terminal(session_process(os.getpid(), _proc_entry), os.environ)
-    return {"session": payload["session_id"], "cwd": _text(payload.get("cwd")), "agent": _text(payload.get("agent_id")), "tty": tty}
+    where = place(session_process(os.getpid(), processes.find), os.environ)
+    return {"session": payload["session_id"], "cwd": _text(payload.get("cwd")), "agent": _text(payload.get("agent_id")), **where}
 
 
 def _post(box: Mailbox, payload: dict, kind: str, **extra) -> None:
@@ -201,30 +203,24 @@ def session_process(pid: int, lookup: Callable) -> int | None:
     return None
 
 
+def place(pid: int | None, environ: Mapping[str, str]) -> dict:
+    """Where the overlay can find a session: its terminal's number and, on macOS, the program that shows it."""
+    # Everything a Mac program starts inherits its identifier, but tmux may have been started by another one.
+    app = environ.get("__CFBundleIdentifier", "") if processes.MAC and "TMUX" not in environ else ""
+    return {"tty": terminal(pid, environ), "app": app}
+
+
 def terminal(pid: int | None, environ: Mapping[str, str]) -> int | None:
-    """The n of the /dev/pts/n a process runs in, if Windows Terminal is what shows it."""
-    if pid is None or "WT_SESSION" not in environ or "TMUX" in environ:
+    """The number of the terminal a process runs in, if the overlay can find the tab that shows it."""
+    if pid is None or "TMUX" in environ or not (processes.MAC or "WT_SESSION" in environ):
         return None
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-    except OSError:
-        return None
-    device = int(stat[stat.rindex(")") + 2:].split()[4])
-    return os.minor(device) if os.major(device) == PTS_MAJOR else None
-
-
-def _proc_entry(pid: int) -> tuple[str, int] | None:
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-    except OSError:
-        return None
-    name = stat[stat.index("(") + 1:stat.rindex(")")]
-    return name, int(stat[stat.rindex(")") + 2:].split()[1])
+    process = processes.find(pid)
+    return process.terminal if process else None
 
 
 def _session_watch() -> Callable[[], bool]:
-    pid = session_process(os.getpid(), _proc_entry)
-    return lambda: pid is None or os.path.exists(f"/proc/{pid}")
+    pid = session_process(os.getpid(), processes.find)
+    return lambda: pid is None or processes.find(pid) is not None
 
 
 def main() -> int:

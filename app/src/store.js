@@ -21,6 +21,7 @@ const str = (value) => (typeof value === "string" ? value : "");
 class Store {
   #sessions = new Map();
   #alertCount = 0;
+  #finishCount = 0;
 
   event(event, now) {
     const handler = {
@@ -108,10 +109,18 @@ class Store {
     this.#activity(s, "done", text, now);
   }
 
-  /** Where a session runs, or null. tty is the n of its /dev/pts/n, null if it is not in a Windows Terminal tab. */
+  /**
+   * Where a session runs, or null. tty is the number of its terminal, null if no tab is known to show it.
+   * app is the identifier of the program, known on macOS only.
+   */
   about(session) {
     const s = this.#sessions.get(session);
-    return s ? { source: s.source, tty: s.tty, folder: s.cwd ? projectOf(s.cwd) : "" } : null;
+    return s ? { source: s.source, tty: s.tty, app: s.app, cwd: s.cwd, folder: s.cwd ? projectOf(s.cwd) : "" } : null;
+  }
+
+  /** A key for each session whose turn is over, new for every turn. */
+  finishes() {
+    return [...this.#sessions.values()].map((s) => s.finish).filter(Boolean);
   }
 
   view(now) {
@@ -130,7 +139,7 @@ class Store {
         ? { session: first.session, project: first.label, text: first.text, since: first.since, more: waiting.length - 1 }
         : null,
       rows,
-      needs: waiting.map((row) => ({ key: this.#need(this.#sessions.get(row.session)).key, source: row.source })),
+      needs: waiting.map((row) => ({ key: this.#need(this.#sessions.get(row.session)).key, session: row.session })),
     };
   }
 
@@ -139,7 +148,7 @@ class Store {
     if (!s) {
       s = {
         id: message.session, cwd: "", title: "", level: "done", text: "", closing: "",
-        since: now, seen: now, alert: null, cards: [], orphanSince: null, tty: null,
+        since: now, seen: now, alert: null, cards: [], orphanSince: null, tty: null, app: "", finish: "",
         source: str(message.source), // "" is Claude Code
       };
       this.#sessions.set(s.id, s);
@@ -147,6 +156,7 @@ class Store {
     s.cwd ||= str(message.cwd); // the first one: Claude may change directory later
     s.title = str(message.title) || s.title;
     s.tty = Number.isInteger(message.tty) && message.tty >= 0 ? message.tty : null; // it may be resumed elsewhere
+    s.app = str(message.app);
     s.seen = now;
     s.orphanSince = null;
     return s;
@@ -171,6 +181,7 @@ class Store {
     s.cards = s.cards.filter((card) => !card.released || card.agent !== agent); // whoever asked has moved on
     if (agent) return; // a subagent's work says nothing about what the main session waits for
     s.alert = null;
+    s.finish = "";
     this.#activity(s, "busy", str(event.text) || s.text, now);
   }
 
@@ -179,6 +190,7 @@ class Store {
     s.closing = lastParagraph(text);
     s.alert = null;
     s.cards = s.cards.filter((card) => card.type === "reply" || card.agent);
+    s.finish = event.background ? "" : `finish-${++this.#finishCount}`;
     if (isQuestion(text)) this.#alert(s, s.closing, now);
     else if (event.background) this.#activity(s, "busy", "后台任务还在跑", now);
     else {

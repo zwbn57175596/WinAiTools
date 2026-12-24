@@ -9,7 +9,7 @@ files:
   - renderer/**
   - package.json
 extraResources:
-  # Copied into app/ by scripts/build-installer.sh. Outside the archive, because WSL runs them from there.
+  # Copied into app/ by the build scripts. Outside the archive, because Python runs them from there.
   - from: hooks
     to: hooks
     filter: ["*.py"]
@@ -28,3 +28,13 @@ nsis:
   createDesktopShortcut: false
   artifactName: WinAiTools-Overlay-Setup-${version}.${ext}
   include: build/installer.nsh
+mac:
+  target: dmg # for the kind of Mac it is built on
+  icon: build/icon-mac.png
+  category: public.app-category.developer-tools
+  identity: "-" # no developer certificate; Apple's chips refuse programs without any signature
+  hardenedRuntime: false
+  artifactName: WinAiTools-Overlay-${version}-${arch}.${ext}
+  extendInfo:
+    LSUIElement: true # no Dock icon, not even while starting
+    NSAppleEventsUsageDescription: 点「跳转」时切换到会话所在的终端标签页。
