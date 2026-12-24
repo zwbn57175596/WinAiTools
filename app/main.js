@@ -29,7 +29,7 @@ const store = new Store();
 const chime = new Chime();
 const claude = {
   name: "Claude Code", asked: "asked", connected: "connected", connection: new Connection(HOOKS),
-  question: `要连接 ${desktop.where}Claude Code 吗？`, file: "~/.claude/settings.json 里加上浮窗的钩子",
+  question: `要连接 ${desktop.where}Claude Code 吗？`, file: "~/.claude 和其他账号（~/.claude-*）的 settings.json 里加上浮窗的钩子",
 };
 const antigravity = {
   name: "Antigravity", asked: "agyAsked", connected: "agyConnected", connection: new Connection(HOOKS, undefined, "agy"),

@@ -1,10 +1,11 @@
 import copy
 import json
 import subprocess
+import sys
 
 import pytest
 
-from install import install, status, uninstall
+from install import SOURCE, combined, install, settings_files, status, uninstall
 
 RTK = {"matcher": "Bash", "hooks": [{"type": "command", "command": "rtk hook claude"}]}
 DA = {"hooks": [{"type": "command", "command": "/mnt/c/x/da-hook.exe", "timeout": 5}]}
@@ -200,3 +201,61 @@ def test_missing_settings_file_is_created(settings, home, overlay):
     settings.unlink()
     assert install(settings, home, overlay) is None
     assert ours(load(settings))
+
+
+# --- several accounts, each with its own folder
+
+def test_finds_the_settings_of_every_account(tmp_path):
+    for name in (".claude-work", ".claude-new", ".claude-backup"):
+        (tmp_path / name).mkdir()
+    (tmp_path / ".claude-work/settings.json").write_text("{}")
+    (tmp_path / ".claude-new/.claude.json").write_text("{}")  # signed in, but no settings yet
+    (tmp_path / ".claude-notes.md").write_text("")
+    default, new, work = (tmp_path / name / "settings.json" for name in (".claude", ".claude-new", ".claude-work"))
+    assert settings_files(tmp_path, {}) == [default, new, work]
+    assert settings_files(tmp_path, {"CLAUDE_CONFIG_DIR": str(tmp_path / ".claude-work")}) == [default, new, work]
+    elsewhere = tmp_path / "elsewhere"
+    assert settings_files(tmp_path, {"CLAUDE_CONFIG_DIR": str(elsewhere)}) == [default, new, work, elsewhere / "settings.json"]
+
+
+@pytest.mark.parametrize("states, expected", [
+    (["connected"], "connected"), (["connected", "connected"], "connected"), (["absent", "absent"], "absent"),
+    (["connected", "absent"], "outdated"), (["connected", "outdated"], "outdated")])
+def test_one_state_for_all_accounts(states, expected):
+    assert combined(states) == expected
+
+
+@pytest.fixture
+def accounts(tmp_path):
+    files = [tmp_path / name / "settings.json" for name in (".claude", ".claude-work")]
+    for file in files:
+        file.parent.mkdir()
+        file.write_text(json.dumps(ORIGINAL))
+    return files
+
+
+def installer(tmp_path, action):
+    env = {"HOME": str(tmp_path), "WINAITOOLS_OVERLAY_DIR": str(tmp_path / "overlay"), "PATH": "/usr/bin:/bin", "PYTHONUTF8": "1"}
+    return subprocess.run([sys.executable, str(SOURCE / "install.py"), action], env=env, capture_output=True, text=True)
+
+
+def test_every_account_is_connected_and_disconnected(tmp_path, accounts):
+    assert installer(tmp_path, "status").stdout == "absent\n"
+    assert installer(tmp_path, "install").returncode == 0
+    assert all(OURS in file.read_text() for file in accounts)
+    assert installer(tmp_path, "status").stdout == "connected\n"
+    accounts[1].write_text(json.dumps(ORIGINAL))
+    assert installer(tmp_path, "status").stdout == "outdated\n"  # so that the overlay connects it as well
+    assert installer(tmp_path, "install").returncode == 0
+    assert installer(tmp_path, "uninstall").returncode == 0
+    assert [load(file) for file in accounts] == [ORIGINAL, ORIGINAL]
+    assert not (tmp_path / ".local/share/winaitools").exists()
+
+
+def test_one_unreadable_account_leaves_all_untouched(tmp_path, accounts):
+    before = accounts[0].read_text()
+    accounts[1].write_text("{ broken")
+    done = installer(tmp_path, "install")
+    assert done.returncode == 1 and ".claude-work" in done.stderr
+    assert (accounts[0].read_text(), accounts[1].read_text()) == (before, "{ broken")
+    assert not (tmp_path / ".local/share/winaitools").exists()
