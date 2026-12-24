@@ -252,6 +252,29 @@ test("reply: Enter while choosing Chinese characters does not send", async () =>
   assert.deepEqual(await calls("answer"), []);
 });
 
+test("reply: says so where it cannot stand for the user's consent", async () => {
+  await openCard({ ...reply(), asUser: true });
+  assert.equal(await page.locator(".hint").count(), 0);
+  await push(view());
+  await openCard({ ...reply(), asUser: false });
+  await until(() => page.locator(".hint").count(), 1);
+  assert.match(await page.locator(".hint").textContent(), /不能代表你同意/);
+});
+
+test("reply: a reason for not sending is shown, and the words stay", async () => {
+  await openCard(reply());
+  await page.getByRole("textbox").click();
+  await page.keyboard.type("yes");
+  await page.evaluate(() => { window.accept = false; });
+  await page.keyboard.press("Enter");
+  await until(() => page.locator(".notice").count(), 1);
+  await page.evaluate(() => { window.accept = "终端里有字"; });
+  await button("发送").click();
+  await until(() => page.locator(".notice").textContent(), "终端里有字");
+  assert.equal(await page.locator(".notice").count(), 1);
+  assert.equal(await page.getByRole("textbox").inputValue(), "yes");
+});
+
 test("reply: nothing is sent for blank text", async () => {
   await openCard(reply());
   await page.getByRole("textbox").click();

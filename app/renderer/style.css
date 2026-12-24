@@ -88,6 +88,7 @@ textarea:focus { outline: none; border-color: var(--need); }
 .actions button.main { background: var(--busy); color: #0d0718; font-weight: 600; }
 .actions button:disabled { opacity: .4; cursor: default; }
 button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.hint { flex: none; color: var(--dim); }
 .notice { flex: none; color: var(--need-text); }
 #problem { flex: none; padding: 4px 14px 12px; color: var(--need-text); }
 #problem:empty { display: none; }

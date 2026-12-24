@@ -242,7 +242,9 @@ function drawReply({ card, level, session, source }) {
       reply();
     }
   });
-  return [el("div", { className: "body", textContent: card.text || "已完成" }), box,
+  // A hook passes it on, and agents do not take what a hook says for the user's word.
+  const hint = card.asUser ? [] : [el("div", { className: "hint", textContent: "在这里回复只作为提示送达，不能代表你同意。要表示同意，请到终端里回复。" })];
+  return [el("div", { className: "body", textContent: card.text || "已完成" }), box, ...hint,
     el("div", { className: "actions" }, action("发送", reply, "main"), action(`跳到${home(source)}`.trim(), () => jump(session)), ...dismissal(level))];
 }
 
@@ -272,12 +274,13 @@ function dismissal(level) {
 }
 
 async function send(card, kind, extra = {}) {
-  const sent = await overlay.answer(card.id, kind, extra);
-  if (sent) stopTyping();
-  else if (!document.querySelector(".notice")) {
-    $("detail").append(el("div", { className: "notice", textContent: "这个请求已经失效或没有送达。可以再点一次，不行就到会话里处理。" }));
+  const answer = await overlay.answer(card.id, kind, extra);
+  if (answer === true) stopTyping();
+  else {
+    document.querySelector(".notice")?.remove();
+    $("detail").append(el("div", { className: "notice", textContent: answer || "这个请求已经失效或没有送达。可以再点一次，不行就到会话里处理。" }));
   }
-  return sent;
+  return answer === true;
 }
 
 // --- keyboard: borrowed only while the user types

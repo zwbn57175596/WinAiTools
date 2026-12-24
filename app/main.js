@@ -54,6 +54,8 @@ let healthy = true; // whether the last tick got all the way to the window
 const toRelease = new Set(); // requests that belong in the terminal
 const arrived = new Map(); // questions, until it is known whether the user was right there → where the session runs
 const blocking = new Map(); // requests that cannot be seen where they came from until we let go of them → where the session runs
+const replies = new Map(); // requests for a reply → their session
+const typed = new Set(); // replies on their way into a terminal
 const logged = new Map(); // error → when it was last written
 
 /** Where something went wrong, never what the sessions were saying. */
@@ -125,12 +127,14 @@ function onRequest(request) {
   const about = store.about(request.session);
   if (request.type === "question") arrived.set(request.id, about);
   if (request.blocking) blocking.set(request.id, about);
+  if (request.type === "reply") replies.set(request.id, request.session);
 }
 
 function onDrop(id) {
   arrived.delete(id);
   toRelease.delete(id);
   blocking.delete(id);
+  replies.delete(id);
   store.dropRequest(id, Date.now());
 }
 
@@ -171,6 +175,7 @@ function beat() {
 function update(now = Date.now()) {
   if (window.isDestroyed()) throw new Error("the window is gone");
   const view = { ...store.view(now), autoHide: Boolean(settings.autoHide) };
+  for (const { session, card } of view.rows) if (card?.type === "reply") card.asUser = desktop.canType(store.about(session));
   const { needs } = view;
   const ring = chime.tick({
     needs: needs.map(({ key, session }) => ({ key, quiet: desktop.inFront(store.about(session)) })),
@@ -190,8 +195,29 @@ function update(now = Date.now()) {
   if (ring) window.webContents.send("chime");
 }
 
+const report = (error) => log(typeof error === "string" ? failure(error) : error);
+
+/** The hook that waits for a reply ends by itself, as when the user types in the terminal. */
+async function typeReply(id, about, text) {
+  if (!mailbox.waits(id)) return false;
+  if (typed.has(id)) return "正在发送，请稍等。";
+  typed.add(id);
+  try {
+    const problem = await desktop.type(about, text, report);
+    if (problem) return problem;
+    store.answered(id, "reply", Date.now());
+    update();
+    return true;
+  } finally {
+    typed.delete(id);
+  }
+}
+
 const handlers = {
+  /** true: done, false: nobody waits for it any more, or the reason why it did not work, for the user to read. */
   answer(id, action, extra) {
+    const about = action === "reply" ? store.about(replies.get(id)) : null;
+    if (about && desktop.canType(about)) return typeReply(id, about, String(extra?.text ?? ""));
     if (!ACTIONS.has(action) || !mailbox.answer(id, action, extra)) return false;
     arrived.delete(id);
     blocking.delete(id);
@@ -204,7 +230,7 @@ const handlers = {
     update();
   },
   /** Resolves to what went wrong, for the user to read, or "". */
-  jump: (session) => desktop.jump(store.about(session), (error) => log(typeof error === "string" ? failure(error) : error)),
+  jump: (session) => desktop.jump(store.about(session), report),
   setInteractive(value) {
     interactive = value;
     window.setIgnoreMouseEvents(!value, { forward: true });

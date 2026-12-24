@@ -47,6 +47,7 @@ module.exports = {
   display: (screen) => screen.getPrimaryDisplay(),
   top: ({ bounds }) => bounds.y,
   inFront, jump,
+  canType: () => false, // Windows Terminal lets nobody type into a tab that is not in front
   rememberForeground: win32.rememberForeground,
   restoreForeground: win32.restoreForeground,
 };

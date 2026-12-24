@@ -35,15 +35,20 @@ class Mailbox {
 
   /** False if nobody is waiting for this answer any more, or if it could not be written; then try again. */
   answer(id, action, extra = {}) {
-    const request = this.#requests.get(id);
-    if (!request || request.answered || !fs.existsSync(path.join(this.#root, "requests", `${id}.json`))) return false;
+    if (!this.waits(id)) return false;
     try {
       this.#write(path.join("answers", `${id}.json`), { ...extra, v: 1, id, action });
     } catch {
       return false;
     }
-    request.answered = true;
+    this.#requests.get(id).answered = true;
     return true;
+  }
+
+  /** Whether a hook still waits for this answer. */
+  waits(id) {
+    const request = this.#requests.get(id);
+    return Boolean(request) && !request.answered && fs.existsSync(path.join(this.#root, "requests", `${id}.json`));
   }
 
   close() {
