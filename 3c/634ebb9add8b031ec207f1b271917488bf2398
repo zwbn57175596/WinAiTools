@@ -1,0 +1,49 @@
+CLAUDE.md
+  s_ed40677f0d1947::t_476a717c410f68 28
+README.md
+  s_ed40677f0d1947::t_a68a1586b5bf38 16
+app/main.js
+  s_ed40677f0d1947::t_d94cb8168b5703 57-58,130,137,178,198-215,217,219-220,233
+app/renderer/style.css
+  s_ed40677f0d1947::t_08c7687e514b78 91
+app/renderer/view.js
+  s_ed40677f0d1947::t_c9da397bf0ed76 245-247,277-281,283
+app/src/desktop.js
+  s_ed40677f0d1947::t_91ae46a6057db6 3,5
+app/src/iterm.js
+  s_ed40677f0d1947::t_f4658148317ff7 1-105
+app/src/mac.js
+  s_ed40677f0d1947::t_95dd9d32e32108 5,151
+app/src/mailbox.js
+  s_ed40677f0d1947::t_9c8c06a2f2f3f8 38,44,48-53
+app/src/windows.js
+  s_ed40677f0d1947::t_ca397fffbae03c 50
+app/test/iterm.test.js
+  s_ed40677f0d1947::t_2aee4070c3bf32 1-96
+app/test/main.test.js
+  s_ed40677f0d1947::t_d5b88798a2f4c7 16-17,65,77,215-262
+app/test/view.test.js
+  s_ed40677f0d1947::t_b0d370959ed2f3 255-277
+docs/superpowers/specs/2026-12-19-session-overlay-design.md
+  s_ed40677f0d1947::t_0cdf5af9337e20 121
+docs/superpowers/specs/2026-12-24-macos-design.md
+  s_ed40677f0d1947::t_3a46933faa8aab 80
+docs/superpowers/specs/2026-12-24-reply-as-user-design.md
+  s_ed40677f0d1947::t_f0a56ded74b94b 3,25-27,29,31-34,36,38,40-45,50,52-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "3c634ebb9add8b031ec207f1b271917488bf2398",
+  "prompts": {},
+  "sessions": {
+    "s_ed40677f0d1947": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_ed40677f0d1947",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
