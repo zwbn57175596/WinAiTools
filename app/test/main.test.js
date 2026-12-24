@@ -480,6 +480,7 @@ test("on a Mac it stays out of the Dock and sits below the menu bar, on every de
   const calls = Object.fromEntries(w.windows[0].calls.map(([name, ...args]) => [name, args]));
   assert.deepEqual([w.policy, w.windows[0].options.type, calls.setBounds[0].y], ["accessory", "panel", 38]);
   assert.equal(calls.setVisibleOnAllWorkspaces[1].visibleOnFullScreen, true);
+  assert.equal(w.windows[0].options.enableLargerThanScreen, true); // or macOS keeps it off the top edge
   assert.equal(w.dialogs[0].message, "要连接 Claude Code 吗？");
 });
 

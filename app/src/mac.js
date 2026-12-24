@@ -137,7 +137,9 @@ module.exports = {
   folder: () => path.join(os.homedir(), "Library", "Application Support", "WinAiTools"),
   where: "",
   prepareApp: (app) => app.setActivationPolicy("accessory"), // no Dock icon
-  windowOptions: { type: "panel" }, // can take the keyboard without becoming the program in front
+  // A panel can take the keyboard without becoming the program in front. Without enableLargerThanScreen macOS pushes
+  // the window down to where the menu bar ends, even while a full-screen program hides that.
+  windowOptions: { type: "panel", enableLargerThanScreen: true },
   prepareWindow(window) {
     window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     clickWithoutActivating(window);
