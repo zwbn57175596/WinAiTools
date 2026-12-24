@@ -1,0 +1,25 @@
+README.md
+  s_07ce44643066a9::t_f57c61acb2c5fe 12
+app/renderer/view.js
+  s_07ce44643066a9::t_620c83adc37588 63,299,307-319,329,333,348-352
+app/test/view.test.js
+  s_07ce44643066a9::t_7aed040820ce76 106,112-134,136
+docs/superpowers/specs/2026-12-19-session-overlay-design.md
+  s_07ce44643066a9::t_8fee59a6dd4859 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "340693abe760b72f7262ee2c1fd2337bd99554d3",
+  "prompts": {},
+  "sessions": {
+    "s_07ce44643066a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_07ce44643066a9",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
