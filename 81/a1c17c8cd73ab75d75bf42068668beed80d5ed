@@ -1,0 +1,25 @@
+CLAUDE.md
+  s_53bad6da05cba1::t_4d79762d470e09 28,34
+docs/spikes.md
+  s_53bad6da05cba1::t_506df2af26bb8e 5-10,59
+docs/superpowers/specs/2026-12-24-macos-design.md
+  s_53bad6da05cba1::t_9a7c5fdb3868a8 74-83
+docs/superpowers/specs/2026-12-24-reply-as-user-design.md
+  s_53bad6da05cba1::t_f3efd64f0d5da4 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "81a1c17c8cd73ab75d75bf42068668beed80d5ed",
+  "prompts": {},
+  "sessions": {
+    "s_53bad6da05cba1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39871da1-af32-4aaf-aac0-fe6028f7e60f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
