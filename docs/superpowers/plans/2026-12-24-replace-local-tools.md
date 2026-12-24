@@ -28,9 +28,9 @@
 
 **Files:** `app/test/connection.test.js`, `hooks/tests/test_processes.py`, `test_hook.py`, `test_agy_hook.py`
 
-- [ ] Windows cases of `Connection` pass `mac = false` explicitly.
-- [ ] The `/proc` variants are skipped on macOS; dead processes are detected without `os.waitid`; terminal names of both systems are understood; `agy` test finds its process through `processes.find`.
-- [ ] All suites pass on this Mac, hooks also on 3.9. Commit.
+- [x] Windows cases of `Connection` pass `mac = false` explicitly.
+- [x] The `/proc` variants are skipped on macOS; dead processes are detected without `os.waitid`; terminal names of both systems are understood; `agy` test finds its process through `processes.find`.
+- [x] All suites pass on this Mac, hooks also on 3.9. Commit.
 
 ### Task 2: All Claude Code accounts
 
@@ -38,8 +38,8 @@
 
 **Produces:** `settings_files(user_home: Path, environ: Mapping) -> list[Path]`, `combined(states: list[str]) -> str`
 
-- [ ] Tests: `~/.claude` always; `~/.claude-*` only with `settings.json` or `.claude.json`; `CLAUDE_CONFIG_DIR` added once; mixed states are `outdated`; one broken file leaves all untouched; uninstall cleans all.
-- [ ] Implement, run, commit.
+- [x] Tests: `~/.claude` always; `~/.claude-*` only with `settings.json` or `.claude.json`; `CLAUDE_CONFIG_DIR` added once; mixed states are `outdated`; one broken file leaves all untouched; uninstall cleans all.
+- [x] Implement, run, commit.
 
 ### Task 3: Ring when a turn ends
 
@@ -47,8 +47,8 @@
 
 **Produces:** `Store.finishes(): string[]`, one key per finished turn; `Chime.tick({ needs, finishes = [], quiet }, now)` where a finish is `{ key, quiet }`; setting `finishSound`, on unless `false`.
 
-- [ ] Tests: one ring per finished turn, no reminder; none for background work or an interrupt; a closing question counts too; seen while quiet never rings later; tray switch.
-- [ ] Implement, run, commit.
+- [x] Tests: one ring per finished turn, no reminder; none for background work or an interrupt; a closing question counts too; seen while quiet never rings later; tray switch.
+- [x] Implement, run, commit.
 
 ### Task 4: The exact tab on macOS
 
@@ -56,8 +56,8 @@
 
 **Produces:** `inFront(about) -> true | false | null`, `about` now with `tty`.
 
-- [ ] Tests: other tab → `false`, own tab → `true`, first look → `null`, errors and a slow answer → `true`, answer reused for a second; chime leaves a need with `quiet: null` for later; a question is handed back once known.
-- [ ] Implement, run, commit.
+- [x] Tests: other tab → `false`, own tab → `true`, first look → `null`, errors and a slow answer → `true`, answer reused for a second; chime leaves a need with `quiet: null` for later; a question is handed back once known.
+- [x] Implement, run, commit.
 
 ### Task 5: Other approval hooks of `agy`
 
@@ -65,8 +65,8 @@
 
 **Produces:** `Settings.others_decide: bool = False`, `agy_rules.OUR_GROUP`
 
-- [ ] Tests: another group with `PreToolUse` → `will_ask` is `False`; our own group, other events and `"enabled": false` do not count.
-- [ ] Implement, run, commit.
+- [x] Tests: another group with `PreToolUse` → `will_ask` is `False`; our own group, other events and `"enabled": false` do not count.
+- [x] Implement, run, commit.
 
 ### Task 6: Build and try
 
