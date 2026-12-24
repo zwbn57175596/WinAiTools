@@ -1,0 +1,23 @@
+app/src/chime.js
+  s_df00c91851fad2::t_7512d8f6ff61b5 2-3,9,19,27,31,35,38-42
+app/test/chime.test.js
+  s_df00c91851fad2::t_06af2defcf9259 75-88
+docs/superpowers/specs/2026-12-24-replace-local-tools-design.md
+  s_df00c91851fad2::t_28fdb47a1750db 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "ddb89884e29e0dfe8a4131b24d761b78e1242560",
+  "prompts": {},
+  "sessions": {
+    "s_df00c91851fad2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_df00c91851fad2",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
