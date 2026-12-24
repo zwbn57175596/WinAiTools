@@ -14,6 +14,8 @@ scripts/build-installer.sh                             # NSIS installer into dis
 scripts/build-mac.sh                                   # macOS app into dist/; runs on a Mac only
 uv run --no-project --python 3.9 --with pytest python -m pytest hooks/tests -q   # macOS comes with Python 3.9
 python3 hooks/install.py install                       # copies hooks to ~/.local/share/winaitools and edits settings.json in ~/.claude and every ~/.claude-*
+python3 hooks/install.py doctor                        # why do alerts not arrive? only looks
+python3 hooks/install.py test                          # sends a made-up approval through the installed hook
 python3 hooks/install.py install agy                   # the same for Antigravity's CLI, in ~/.gemini; also uninstall and status
 ```
 

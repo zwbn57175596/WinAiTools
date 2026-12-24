@@ -375,7 +375,7 @@ function start() {
     onEvent: (event) => store.event(event, Date.now()),
     onRequest,
     onDrop,
-  });
+  }, app.getVersion());
   for (const [name, handler] of Object.entries(handlers)) ipcMain.handle(name, (_event, ...args) => handler(...args));
   settings = readSettings();
   desktop.prepareApp(app);

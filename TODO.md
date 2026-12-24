@@ -7,7 +7,7 @@
 - [ ] **macOS 兼容**（[设计和验收记录](docs/superpowers/specs/2026-12-24-macos-design.md)）
   - [x] 打包、日常使用：0.6.0，用户在真机上用假会话试过，脚本用真实的 agent 试过。
   - [ ] 还没试：长时间睡眠后再点击、看着终端时不响铃、拒绝授权时的提示、「终端」和其他终端的跳转、`agy` 的 auto 模式加真实模型、IDE。
-- [ ] **`doctor` 和 `test` 命令**：体检和试响（[设计](docs/superpowers/specs/2026-12-24-replace-local-tools-design.md)的阶段 4）。
+- [ ] **`doctor` 和 `test` 命令**：已写好（[设计](docs/superpowers/specs/2026-12-24-doctor-design.md)），`test` 还没有人在真实的浮窗上点过。
 - [ ] **支持其他主流 AI agent（Codex、Antigravity 等）**
   - [x] Antigravity 命令行 `agy`：0.4.0，2026-12-24 用户试用通过（[设计](docs/superpowers/specs/2026-12-24-antigravity-cli-design.md)）。
   - [x] Antigravity IDE：0.5.0（[设计](docs/superpowers/specs/2026-12-24-antigravity-ide-design.md)）。

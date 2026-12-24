@@ -29,6 +29,15 @@ Claude Code 跑在 WSL 里，你在浏览器或游戏里。会话一开始等你
 
 在 Windows 设置 › 应用里卸载"会话浮窗"。它会先断开 Claude Code 的钩子，再删除程序和自己的数据。
 
+### 没有提醒时
+
+在 WSL（Mac 上是终端）里的仓库文件夹运行：
+
+```bash
+python3 hooks/install.py doctor   # 逐项检查浮窗、钩子和每个账号，只读
+python3 hooks/install.py test     # 发一条假的批准请求，试声音、显示和点击
+```
+
 ### 打包
 
 ```bash

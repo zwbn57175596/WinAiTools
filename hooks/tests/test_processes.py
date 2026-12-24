@@ -77,5 +77,5 @@ def test_the_shared_folder_on_a_mac(monkeypatch, tmp_path):
 
 
 def test_every_hook_module_is_installed():
-    ours = {name for name in os.listdir(install.SOURCE) if name.endswith(".py") and not name.startswith("install")}
+    ours = {name for name in os.listdir(install.SOURCE) if name.endswith(".py") and not name.startswith(("install", "doctor"))}
     assert set(install.FILES) == ours

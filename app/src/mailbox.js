@@ -8,12 +8,14 @@ const BROKEN_FILE_KEPT = 10_000;
 class Mailbox {
   #root;
   #handlers;
+  #version;
   #requests = new Map(); // id → { mtime, changedAt, answered }
   #broken = new Map(); // event file name → when it was first seen
   #finished = new Set(); // "folder/name" of files that are dealt with but could not be deleted yet
 
-  constructor(root, handlers) {
+  constructor(root, handlers, version = "") {
     this.#root = root;
+    this.#version = version;
     this.#handlers = handlers;
     for (const folder of ["events", "requests", "answers"]) fs.mkdirSync(path.join(root, folder), { recursive: true });
     for (const name of fs.readdirSync(path.join(root, "answers"))) this.#remove("answers", name);
@@ -27,7 +29,7 @@ class Mailbox {
 
   beat() {
     try {
-      this.#write("app.json", { v: 1 });
+      this.#write("app.json", { v: 1, version: this.#version });
     } catch {
       // A hook is reading it right now. The next beat is soon enough.
     }

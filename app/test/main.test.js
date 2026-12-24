@@ -119,6 +119,11 @@ test("beats while it works", async (t) => {
   assert.ok(w.beats(20) >= 3);
 });
 
+test("the heartbeat says which version is running", async (t) => {
+  const w = await launch(t, { version: "9.8.7" });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.root, "app.json"), "utf8")), { v: 1, version: "9.8.7" });
+});
+
 test("a window that disappears is replaced, so alerts keep showing", async (t) => {
   const w = await launch(t);
   assert.equal(w.windows[0].options.closable, false);

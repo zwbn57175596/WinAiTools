@@ -1,6 +1,8 @@
 """Add or remove the overlay's hooks in Claude Code's user settings, or in those of Antigravity's CLI.
 
 Usage: python3 hooks/install.py <install|uninstall|status> [claude|agy]
+       python3 hooks/install.py doctor    checks every part that an alert depends on
+       python3 hooks/install.py test      sends a made-up approval to the overlay
 Only touches entries whose command runs our own hook script. Both agents share the installed scripts.
 Claude Code keeps every account in a folder of its own (CLAUDE_CONFIG_DIR); all that are found are treated alike.
 """
@@ -192,8 +194,12 @@ def overlay_dir() -> Path:
 
 
 def main() -> None:
+    import doctor
     import install_agy
 
+    if sys.argv[1:] in (["doctor"], ["test"]):
+        place = doctor.Place(Path.home(), HOME, overlay_dir(), os.environ)
+        sys.exit(doctor.report(place) if sys.argv[1] == "doctor" else doctor.try_out(place))
     action, agent = (sys.argv[1:] + ["claude"])[:2] if len(sys.argv) in (2, 3) else ("", "")
     agents = {"claude": (sys.modules[__name__], settings_files(Path.home(), os.environ)), "agy": (install_agy, [install_agy.GEMINI])}
     if agent not in agents or action not in ("install", "uninstall", "status"):
