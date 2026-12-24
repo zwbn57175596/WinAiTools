@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-24-reply-as-user-design.md
+  s_c79407f940f06a::t_00a695da5becdf 57-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "a7f473f94316629196d15df6639cbfbdca0b8483",
+  "prompts": {},
+  "sessions": {
+    "s_c79407f940f06a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_c79407f940f06a",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
