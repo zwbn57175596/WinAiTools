@@ -195,13 +195,15 @@ def test_closing_the_ide_ends_every_session_once(box, app, hook, turns):
 
 
 def test_a_passing_file_error_does_not_end_the_watch(box, app, tmp_path, monkeypatch):
-    ide = subprocess.Popen(["sleep", "0.6"])
+    ide = subprocess.Popen(["sleep", "30"])
     turns = Turns(tmp_path / "state", ide.pid)
     turns.begin("m1", "m1", "/w/proj", tmp_path, 0)
     looks = []
 
     def look(self):
         looks.append(ide.poll())  # also reaps it
+        if len(looks) == 3:
+            ide.kill()
         if len(looks) == 1:
             raise OSError("the Windows drive is busy")
         return True

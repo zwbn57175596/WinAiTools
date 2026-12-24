@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -12,13 +13,15 @@ import processes
 @pytest.fixture(params=["proc", "ps"])
 def lookup(request, monkeypatch):
     """Both ways to ask work on Linux, so the one for macOS is tried here as well."""
+    if request.param == "proc" and sys.platform == "darwin":
+        pytest.skip("macOS has no /proc")
     monkeypatch.setattr(processes, "MAC", request.param == "ps")
 
 
 def test_finds_a_process(lookup):
     me = processes.find(os.getpid())
     assert me.parent == os.getppid()
-    assert "py" in me.name
+    assert "py" in me.name.lower()  # "Python" on macOS
     assert me == processes.find(os.getpid())
 
 
@@ -26,7 +29,9 @@ def test_a_dead_process_is_gone_even_before_it_is_collected(lookup):
     child = subprocess.Popen(["sleep", "30"])
     assert (processes.find(child.pid).name, processes.find(child.pid).parent) == ("sleep", os.getpid())
     child.kill()
-    os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+    deadline = time.monotonic() + 5
+    while processes.find(child.pid) and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert processes.find(child.pid) is None
     child.wait()
     assert processes.find(child.pid) is None
