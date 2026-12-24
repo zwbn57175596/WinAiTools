@@ -1,0 +1,21 @@
+app/src/mac.js
+  s_d7ce4a9587f72f::t_62a4239e06c322 140-142
+app/test/main.test.js
+  s_d7ce4a9587f72f::t_28a6ce97bdca77 483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "bbb7de554210ce5cf0bf0e7be49bfa564170ca9d",
+  "prompts": {},
+  "sessions": {
+    "s_d7ce4a9587f72f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_d7ce4a9587f72f",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
