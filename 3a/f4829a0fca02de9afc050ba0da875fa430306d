@@ -1,0 +1,21 @@
+CLAUDE.md
+  s_d15a0151b3eeaf::t_096e1891b87c22 34
+docs/superpowers/specs/2026-12-24-macos-design.md
+  s_d15a0151b3eeaf::t_04fb0d5292545d 64-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "3af4829a0fca02de9afc050ba0da875fa430306d",
+  "prompts": {},
+  "sessions": {
+    "s_d15a0151b3eeaf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_d15a0151b3eeaf",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
