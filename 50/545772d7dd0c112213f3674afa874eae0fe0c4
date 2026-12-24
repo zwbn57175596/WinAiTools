@@ -1,0 +1,27 @@
+CLAUDE.md
+  s_c0cb93e644db36::t_7b1651ce8a3519 16,29,35
+README.md
+  s_c0cb93e644db36::t_9c7a3e55996630 14,24
+hooks/agy_rules.py
+  s_c0cb93e644db36::t_51695f02a71bac 19,28,44-49,53
+hooks/install_agy.py
+  s_c0cb93e644db36::t_ff53fcd906a405 9
+hooks/tests/test_agy_rules.py
+  s_c0cb93e644db36::t_0c854a7db84046 128-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "50545772d7dd0c112213f3674afa874eae0fe0c4",
+  "prompts": {},
+  "sessions": {
+    "s_c0cb93e644db36": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_c0cb93e644db36",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
