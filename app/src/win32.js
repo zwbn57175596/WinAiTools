@@ -46,17 +46,9 @@ function exeOf(window) {
   return ok ? String.fromCharCode(...buffer.subarray(0, length[0])).split("\\").at(-1).toLowerCase() : "";
 }
 
-let remembered = 0;
-
-function rememberForeground() {
-  remembered = GetForegroundWindow();
-}
-
-/** Hands the keyboard back, unless the user has already moved on to another window. */
-function restoreForeground() {
-  if (remembered && ownerPid(GetForegroundWindow()) === process.pid) SetForegroundWindow(remembered);
-  remembered = 0;
-}
+const foreground = () => GetForegroundWindow();
+const isOurs = (window) => ownerPid(window) === process.pid;
+const focus = (window) => SetForegroundWindow(window);
 
 /** Brings a Windows Terminal window to the front: the given one, or the one used last. */
 function focusTerminal(window = FindWindowW(TERMINAL_CLASS, null)) {
@@ -81,4 +73,4 @@ function focusIde(folder) {
   return window ? bringToFront(window) : null;
 }
 
-module.exports = { foregroundExe, rememberForeground, restoreForeground, focusTerminal, focusIde };
+module.exports = { foregroundExe, foreground, isOurs, focus, focusTerminal, focusIde };

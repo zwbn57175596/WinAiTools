@@ -109,8 +109,8 @@ test("the keyboard goes back, unless the user has moved on", () => {
     w.front = GHOSTTY;
     w.rememberForeground();
     Object.assign(w, { front, pid });
-    w.restoreForeground({ blur: () => called.push("blur"), moveTop: () => called.push("moveTop") });
-    assert.deepEqual([w.ran, called], [ran, calls]);
+    w.restoreForeground({ blur: () => called.push("blur"), moveTop: () => called.push("moveTop"), setFocusable: (value) => called.push(value) });
+    assert.deepEqual([w.ran, called], [ran, [...calls, false]]); // letting go comes last
   }
 });
 

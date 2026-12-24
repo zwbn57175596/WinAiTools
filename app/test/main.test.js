@@ -19,7 +19,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   prepare?.(root);
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
 
-  const world = { root, home, focused: [], ideFocused: [], focusable: true, ide: true, tabs: [], tabWindow: 0, windows: [], switches: {}, quits: 0, exe, wsl: [], agy: [], dialogs: [], login: [], menu: null };
+  const world = { root, home, focused: [], ideFocused: [], focusable: true, ide: true, tabs: [], tabWindow: 0, front: 50, windows: [], switches: {}, quits: 0, exe, wsl: [], agy: [], dialogs: [], login: [], menu: null };
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   class Connection {
     #agent;
@@ -60,7 +60,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
     powerMonitor: new EventEmitter(), ipcMain: { handle: (name, fn) => { (world.ipc ??= {})[name] = (...args) => fn({}, ...args); } },
     screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => DISPLAYS[0], getCursorScreenPoint: () => world.mouse ?? { x: 10, y: 10 },
       getDisplayNearestPoint: ({ x }) => DISPLAYS[x < 0 ? 1 : 0] }) };
-  const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: (window) => { world.focused.push(window ?? "any"); return world.focusable; },
+  const win32 = { foregroundExe: () => world.exe, foreground: () => world.front, isOurs: (window) => window === 1, focus: (window) => { world.front = window; }, focusTerminal: (window) => { world.focused.push(window ?? "any"); return world.focusable; },
     focusIde: (folder) => { world.ideFocused.push(folder); return world.ide; } };
   const iterm = { canType: (about) => Boolean(world.typed) && about?.app === "iterm", type: async (about, text, report) => { world.typed.push([about.tty, text]); await world.typing; if (world.typeError) report(world.typeError); return world.typeProblem ?? ""; } };
   const tabs = { selectTab: async (tty) => {
@@ -553,6 +553,28 @@ test("on a Mac it follows the mouse to another display, once it stays there", as
   w.mouse = { x: -5, y: 10 };
   polls(t, 4);
   assert.deepEqual(placed(w), [MAIN_DISPLAY, OTHER_DISPLAY]);
+});
+
+/** Electron hands the keyboard to whatever lies below the overlay, which is the taskbar, when a window gives it up. */
+async function typing(t) {
+  const w = await launch(t);
+  Object.assign(w.windows[0], { focus: () => { w.front = 1; }, setFocusable: (value) => { w.accepts = value; if (!value) w.front = 99; } });
+  await w.ipc.setTyping(true);
+  assert.deepEqual([w.front, w.accepts], [1, true]);
+  return w;
+}
+
+test("on Windows the keyboard goes back to the window the user came from, not to the taskbar", async (t) => {
+  const w = await typing(t);
+  await w.ipc.setTyping(false);
+  assert.deepEqual([w.front, w.accepts], [50, false]);
+});
+
+test("on Windows a user who has moved on to another window stays there", async (t) => {
+  const w = await typing(t);
+  w.front = 70;
+  await w.ipc.setTyping(false);
+  assert.deepEqual([w.front, w.accepts], [70, false]);
 });
 
 test("on a Mac it stays where the user is typing a reply", async (t) => {

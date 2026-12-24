@@ -243,8 +243,7 @@ const handlers = {
       window.setSkipTaskbar(true);
       window.focus();
     } else {
-      desktop.restoreForeground(window);
-      window.setFocusable(false);
+      desktop.restoreForeground(window); // and takes the keyboard no more
     }
   },
 };

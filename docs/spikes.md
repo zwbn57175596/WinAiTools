@@ -87,3 +87,9 @@
 - 每个标签页有两个 `wsl.exe`，一个是另一个的子进程，接在同一个控制台上。
 - WSL 里的 `TIOCSTI` 是关掉的（`dev.tty.legacy_tiocsti = 0`），不能从里面写。
 - Windows 上文件不能叫 `con.ps1`：`con` 是保留的设备名。
+
+## 打字后键盘跑到任务栏（2026-12-24，Electron 45.8.2，Windows 11）
+
+- `setFocusable(false)` 在 Windows 上不只改样式：它还会调用 `Deactivate()`，把键盘交给 Z 序里排在下面的第一个可见窗口，不管当时谁在最前面。浮窗一直置顶，下面那个就是同样置顶的任务栏。
+- 所以要先 `setFocusable(false)`，再 `SetForegroundWindow` 到原来的窗口；用户已经切到别处时，也要把键盘还给他现在的窗口。
+- 用只读记录看到的：点「发送」时，最前面从浮窗直接变成 `Shell_TrayWnd`，记事本一次都没拿到键盘。

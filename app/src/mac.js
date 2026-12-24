@@ -132,6 +132,7 @@ function restoreForeground(window) {
     if (ours) open(remembered).catch(() => {});
   }
   remembered = "";
+  window.setFocusable(false);
 }
 
 module.exports = {

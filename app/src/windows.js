@@ -39,6 +39,22 @@ function jumpToIde(folder, report) {
   return shown === null ? "没有找到 Antigravity IDE 的窗口。" : "Windows 没让 IDE 显示到前面，请手动切过去。";
 }
 
+let remembered = 0;
+
+function rememberForeground() {
+  remembered = win32.foreground();
+}
+
+/** Hands the keyboard back, or leaves it where it is if the user has already moved on to another window. */
+function restoreForeground(window) {
+  const front = win32.foreground();
+  const target = win32.isOurs(front) ? remembered : front;
+  // Electron now gives the keyboard to the window below ours. That is the taskbar, whoever had it before.
+  window.setFocusable(false);
+  if (target) win32.focus(target);
+  remembered = 0;
+}
+
 module.exports = {
   folder: () => path.join(process.env.LOCALAPPDATA, "WinAiTools"),
   where: "WSL 里的 ",
@@ -48,6 +64,5 @@ module.exports = {
   display: (screen) => screen.getPrimaryDisplay(),
   top: ({ bounds }) => bounds.y,
   inFront, jump, canType, type,
-  rememberForeground: win32.rememberForeground,
-  restoreForeground: win32.restoreForeground,
+  rememberForeground, restoreForeground,
 };
