@@ -46,12 +46,42 @@ const SELECT_TAB = {
 const run = (file, args) => promisify(execFile)(file, args, { timeout: TIMEOUT });
 const open = (...args) => run("/usr/bin/open", ["-b", ...args]);
 
-/** Whether the user is looking at the program that a session runs in. */
+const FRONT_TAB = {
+  "com.apple.Terminal": 'tell application id "com.apple.Terminal" to tty of selected tab of front window',
+  "com.googlecode.iterm2": 'tell application id "com.googlecode.iterm2" to tty of current session of current window',
+};
+const FRESH_FOR = 1000;
+const PATIENCE = 1000; // the terminal answers much faster, unless macOS is asking the user for permission
+const LEAVE_ALONE = 60_000; // after a failure
+let front = { app: "", device: "", until: 0 }; // device "": the terminal does not tell
+let askedAt = null;
+
+/** Whether the user is looking at where a session runs. null: not known yet, ask again soon. */
 function inFront(about) {
   const { id } = frontmost();
-  if (about?.app) return id === about.app;
-  return about?.source !== "IDE" && TERMINALS.has(id);
+  if (!about?.app) return about?.source !== "IDE" && TERMINALS.has(id);
+  if (id !== about.app) return false;
+  if (about.source === "IDE" || !FRONT_TAB[id] || !isTerminalNumber(about.tty)) return true;
+  if (front.app !== id || Date.now() >= front.until) {
+    if (askedAt === null) askForTab(id);
+    return Date.now() - askedAt < PATIENCE ? null : true;
+  }
+  return !front.device || front.device === deviceOf(about.tty);
 }
+
+async function askForTab(app) {
+  askedAt = Date.now();
+  try {
+    const device = (await run("/usr/bin/osascript", ["-e", FRONT_TAB[app]])).stdout.trim();
+    front = { app, device, until: Date.now() + FRESH_FOR };
+  } catch {
+    front = { app, device: "", until: Date.now() + LEAVE_ALONE };
+  }
+  askedAt = null;
+}
+
+const isTerminalNumber = (tty) => Number.isInteger(tty) && tty >= 0;
+const deviceOf = (tty) => `/dev/ttys${String(tty).padStart(3, "0")}`;
 
 /** Resolves to what went wrong, for the user to read, or "". `report` takes an error or its code. */
 async function jump(about, report) {
@@ -70,10 +100,9 @@ async function jump(about, report) {
 }
 
 async function selectTab(app, tty, report) {
-  if (!Number.isInteger(tty) || tty < 0) return "不知道这个会话在哪个标签页，请在终端里自己切换。";
-  const device = `/dev/ttys${String(tty).padStart(3, "0")}`;
+  if (!isTerminalNumber(tty)) return "不知道这个会话在哪个标签页，请在终端里自己切换。";
   try {
-    const { stdout } = await run("/usr/bin/osascript", ["-e", SELECT_TAB[app](device)]);
+    const { stdout } = await run("/usr/bin/osascript", ["-e", SELECT_TAB[app](deviceOf(tty))]);
     if (stdout.trim() === "found") return "";
     report("TAB_NOT_FOUND");
     return "没有找到这个会话的标签页。";

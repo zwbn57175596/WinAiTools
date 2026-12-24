@@ -67,8 +67,9 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   const load = Module._load;
   const saved = { argv: process.argv, env: process.env.LOCALAPPDATA, platform: Object.getOwnPropertyDescriptor(process, "platform") };
   const objc = { frontmost: () => ({ id: world.exe, pid: 1 }) };
+  const child = { execFile: (file, args, _options, done) => { world.asked = (world.asked ?? 0) + 1; world.reply = (stdout) => done(null, { stdout }); } };
   const listeners = process.listeners("uncaughtException"), rejections = process.listeners("unhandledRejection");
-  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/objc") ? objc : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
+  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/objc") ? objc : name === "node:child_process" && platform === "darwin" ? child : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
   process.argv = ["electron", "app", ...argv];
   process.env.LOCALAPPDATA = home;
   Object.defineProperty(process, "platform", { ...saved.platform, value: platform });
@@ -512,4 +513,22 @@ test("the end of a turn rings, wherever the user is looking, unless that is swit
   assert.equal(rings(), 1, "turns that ended before stay silent");
   turn(3);
   assert.equal(rings(), 2);
+});
+
+test("on a Mac a question waits until it is known which tab is in front", async (t) => {
+  t.mock.method(os, "homedir", () => process.env.LOCALAPPDATA);
+  for (const [front, expected, rings] of [["/dev/ttys003", ["question-s1-0000aaaa.json"], 0], ["/dev/ttys012", [], 1]]) {
+    const w = await launch(t, { platform: "darwin", exe: "com.googlecode.iterm2" });
+    const root = path.join(w.home, "Library/Application Support/WinAiTools/overlay");
+    fs.writeFileSync(path.join(root, "requests/question-s1-0000aaaa.json"), JSON.stringify({ ...question, app: "com.googlecode.iterm2", tty: 3 }));
+    t.mock.timers.tick(250);
+    const answers = () => fs.readdirSync(path.join(root, "answers"));
+    assert.deepEqual([answers(), w.asked], [[], 1]);
+    w.reply(`${front}\n`);
+    await w.settle();
+    t.mock.timers.tick(250);
+    assert.deepEqual(answers(), expected);
+    assert.equal(w.windows[0].sent.filter(([channel]) => channel === "chime").length, rings);
+    t.mock.timers.reset();
+  }
 });

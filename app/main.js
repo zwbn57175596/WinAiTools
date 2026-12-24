@@ -47,6 +47,7 @@ let lastPoll = Date.now();
 let quitting = false;
 let healthy = true; // whether the last tick got all the way to the window
 const toRelease = new Set(); // requests that belong in the terminal
+const arrived = new Map(); // questions, until it is known whether the user was right there → where the session runs
 const blocking = new Map(); // requests that cannot be seen where they came from until we let go of them → where the session runs
 const logged = new Map(); // error → when it was last written
 
@@ -98,11 +99,13 @@ function onRequest(request) {
   const now = Date.now();
   store.request(request, now);
   // While our hook waits the terminal does not show the question, so give it back to a user who is right there.
-  if (request.type === "question" && desktop.inFront(request)) toRelease.add(request.id);
-  if (request.blocking) blocking.set(request.id, { source: request.source, app: request.app });
+  const about = store.about(request.session);
+  if (request.type === "question") arrived.set(request.id, about);
+  if (request.blocking) blocking.set(request.id, about);
 }
 
 function onDrop(id) {
+  arrived.delete(id);
   toRelease.delete(id);
   blocking.delete(id);
   store.dropRequest(id, Date.now());
@@ -115,6 +118,12 @@ function tick() {
   lastPoll = now;
   try {
     mailbox.poll(awake);
+    for (const [id, about] of arrived) {
+      const inFront = desktop.inFront(about);
+      if (inFront === null) continue;
+      arrived.delete(id);
+      if (inFront) toRelease.add(id);
+    }
     for (const [id, about] of blocking) if (desktop.inFront(about)) toRelease.add(id);
     for (const id of toRelease) {
       if (!mailbox.answer(id, "release")) continue; // tried again on the next tick
@@ -160,6 +169,7 @@ function update(now = Date.now()) {
 const handlers = {
   answer(id, action, extra) {
     if (!ACTIONS.has(action) || !mailbox.answer(id, action, extra)) return false;
+    arrived.delete(id);
     blocking.delete(id);
     store.answered(id, action, Date.now());
     update();

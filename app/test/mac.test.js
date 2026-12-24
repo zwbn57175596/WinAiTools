@@ -5,13 +5,17 @@ const Module = require("node:module");
 const FILE = require.resolve("../src/mac");
 const TERMINAL = "com.apple.Terminal", ITERM = "com.googlecode.iterm2", GHOSTTY = "com.mitchellh.ghostty", IDE = "com.example.ide";
 
+const LATER = Symbol("no answer yet");
+const settled = () => new Promise(setImmediate);
+
 /** The real mac.js, with stand-ins for the program in front and for the commands it runs. */
 function mac(answer = () => "") {
   const world = { front: "com.example.game", pid: 1, ran: [], reports: [] };
   const execFile = (file, args, _options, done) => {
     world.ran.push([file.split("/").at(-1), ...args]);
     const result = answer(file, args);
-    if (result instanceof Error) done(result);
+    if (result === LATER) world.finish = (stdout) => done(null, { stdout });
+    else if (result instanceof Error) done(result);
     else done(null, { stdout: result });
   };
   const load = Module._load;
@@ -31,8 +35,12 @@ test("knows when the user looks at the program of a session", () => {
   const w = mac();
   assert.equal(w.inFront({ app: ITERM }), false);
   w.front = ITERM;
-  assert.equal(w.inFront({ app: ITERM }), true);
-  assert.equal(w.inFront({ app: TERMINAL }), false);
+  assert.equal(w.inFront({ app: ITERM }), true); // in no tab that we know of
+  assert.equal(w.inFront({ app: TERMINAL, tty: 3 }), false);
+  w.front = GHOSTTY;
+  assert.equal(w.inFront({ app: GHOSTTY, tty: 3 }), true); // it does not tell which tab is in front
+  assert.deepEqual(w.ran, []);
+  w.front = ITERM;
   assert.equal(w.inFront({ app: "" }), true); // unknown, as in tmux: any terminal will do
   assert.equal(w.inFront({ app: "", source: "IDE" }), false);
 });
@@ -84,4 +92,49 @@ test("the keyboard goes back, unless the user has moved on", () => {
     w.restoreForeground();
     assert.deepEqual(w.ran, back ? [["open", "-b", GHOSTTY]] : []);
   }
+});
+
+for (const app of [TERMINAL, ITERM]) test(`knows which tab of ${app} the user looks at`, async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  let front = "/dev/ttys003\n";
+  const w = mac(() => front);
+  w.front = app;
+  const look = (tty) => w.inFront({ app, tty });
+  assert.equal(look(3), null); // asked, but no answer yet
+  await settled();
+  assert.deepEqual([look(3), look(12)], [true, false]);
+  assert.equal(w.ran.length, 1);
+  assert.ok(w.ran[0][2].includes(`application id "${app}"`));
+  front = "/dev/ttys012\n";
+  t.mock.timers.tick(1500);
+  assert.equal(look(3), null);
+  await settled();
+  assert.deepEqual([look(3), look(12), w.ran.length], [false, true, 2]);
+  w.front = "com.example.game";
+  t.mock.timers.tick(1500);
+  assert.deepEqual([look(12), w.ran.length], [false, 2]); // nobody looks at a terminal: no reason to ask
+});
+
+test("a terminal that will not tell its tab counts as looked at, and is left alone for a while", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  const w = mac(() => new Error("not authorized (-1743)"));
+  w.front = ITERM;
+  assert.equal(w.inFront({ app: ITERM, tty: 3 }), null);
+  await settled();
+  t.mock.timers.tick(30_000);
+  assert.deepEqual([w.inFront({ app: ITERM, tty: 3 }), w.ran.length], [true, 1]);
+  t.mock.timers.tick(31_000);
+  assert.deepEqual([w.inFront({ app: ITERM, tty: 3 }), w.ran.length], [null, 2]);
+});
+
+test("no alert is held back while macOS asks whether we may control the terminal", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  const w = mac(() => LATER);
+  w.front = ITERM;
+  assert.equal(w.inFront({ app: ITERM, tty: 3 }), null);
+  t.mock.timers.tick(1500);
+  assert.deepEqual([w.inFront({ app: ITERM, tty: 3 }), w.ran.length], [true, 1]);
+  w.finish("/dev/ttys012\n");
+  await settled();
+  assert.equal(w.inFront({ app: ITERM, tty: 3 }), false);
 });
