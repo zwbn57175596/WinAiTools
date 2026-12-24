@@ -72,3 +72,17 @@ test("an answer that is missing now and then does not swallow the reminder", () 
   const at = (t) => ({ needs: [{ key: "a", quiet: t % 2 ? null : false }], quiet: false });
   assert.deepEqual(ring(new Chime(), 0, 300, at), [0, 120]);
 });
+
+test("a finished turn never swallows the alert that follows it, nor the other way round", () => {
+  const chime = new Chime(), at = (now, needs, finishes) => chime.tick({ needs: needs.map((key) => ({ key, quiet: false })), finishes: finishes.map((key) => ({ key, quiet: false })), quiet: false }, now);
+  assert.equal(at(0, [], ["turn 1"]), true);
+  assert.equal(at(5000, ["approve"], []), true);
+  assert.equal(at(11_000, [], ["turn 2"]), true);
+  assert.equal(at(14_000, [], ["turn 2", "another session"]), false); // finishes still share a ring
+});
+
+test("what happens at almost the same time makes one sound", () => {
+  const chime = new Chime(), finishes = [{ key: "turn", quiet: false }];
+  assert.equal(chime.tick({ needs: [{ key: "ask", quiet: null }], finishes, quiet: false }, 0), true);
+  assert.equal(chime.tick({ needs: [{ key: "ask", quiet: false }], finishes, quiet: false }, 1000), false);
+});
