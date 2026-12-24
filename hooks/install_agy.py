@@ -6,11 +6,11 @@ import shutil
 import sys
 from pathlib import Path
 
+from agy_rules import OUR_GROUP as GROUP
 from install import copy_files, files_current, read_object, remove_files, save
 
 GEMINI = Path.home() / ".gemini"
 PROGRAM = Path.home() / ".local" / "bin" / "agy"
-GROUP = "winaitools"
 MARKER = "winaitools/hooks/agy_hook.py"
 SLOTS = (("statusLine", "status", {"stack_with_default": True}), ("title", "title", {}))
 
