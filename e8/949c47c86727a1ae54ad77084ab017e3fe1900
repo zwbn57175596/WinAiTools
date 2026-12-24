@@ -1,0 +1,31 @@
+app/main.js
+  s_9f6331bc8c69cb::t_701f0ae2a9c394 42,142-146,205-206
+app/src/chime.js
+  s_9f6331bc8c69cb::t_6ff07a6dcc20fa 4,7,10-14,20,33-36
+app/src/store.js
+  s_9f6331bc8c69cb::t_f08e99bbea4f12 24,121-125,151,184,193
+app/test/chime.test.js
+  s_9f6331bc8c69cb::t_7cb6e91b36b0d1 47-74
+app/test/main.test.js
+  s_9f6331bc8c69cb::t_377ff6c4ecb74e 494-515
+app/test/store.test.js
+  s_9f6331bc8c69cb::t_cb181f1e10a724 408-431
+docs/superpowers/plans/2026-12-24-replace-local-tools.md
+  s_9f6331bc8c69cb::t_3450166de7a051 7,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "e8949c47c86727a1ae54ad77084ab017e3fe1900",
+  "prompts": {},
+  "sessions": {
+    "s_9f6331bc8c69cb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_9f6331bc8c69cb",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
