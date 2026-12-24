@@ -1,0 +1,23 @@
+app/main.js
+  s_df1fed3ef2dfdf::t_74116f501cfe54 32
+hooks/install.py
+  s_df1fed3ef2dfdf::t_17caed560da457 5,18,82-96,198-199,201-203,205,208,210-214,217,219
+hooks/tests/test_install.py
+  s_df1fed3ef2dfdf::t_60b83b7f907416 4,8,204-261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "f3e81ad7ca233a5f16282d99a6be3dcb2edbe9d7",
+  "prompts": {},
+  "sessions": {
+    "s_df1fed3ef2dfdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_df1fed3ef2dfdf",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
