@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-24-macos-design.md
+  s_eacfb711f8204e::t_b842f6684dbad8 72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "cd17ea71b8c727ef89d44d6a3b2dc70bd07b5e2c",
+  "prompts": {},
+  "sessions": {
+    "s_eacfb711f8204e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_eacfb711f8204e",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
