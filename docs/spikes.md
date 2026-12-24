@@ -66,3 +66,16 @@
 - `Stop` 钩子等待时，用户在 IDE 里发的消息会一直排队到钩子结束，两个数据库里都看不出来。所以不能在浮窗里回复 IDE。
 - 没找到能可靠读出当前权限模式的地方，所以不在浮窗里批准。
 - 窗口标题形如 `crypto-quant-trading [WSL: ubuntu-24.04] - Antigravity IDE - 文件名`，程序是 `Antigravity IDE.exe`。
+
+## Codex 命令行（2026-12-23 和 24，0.130.0、0.179.0、0.180.0，隔离环境加假模型，Linux）
+
+- 钩子格式和 Claude Code 几乎一样，放在 `$CODEX_HOME/hooks.json`。新增或改过的钩子要用户在启动时选「Trust all」才会运行。
+- **信任按位置记**：`config.toml` 里的键是"文件:事件:第几组:第几个"加定义的哈希。所以我们的钩子只能加在每个事件的最后，不能挪动用户已有的；命令行文字不变时，更新脚本不用重新信任。
+- `PermissionRequest` 只在 Codex 真的要问用户时触发，可以允许或拒绝。等待时终端只显示"Running hook"，看不到批准框；钩子不回答，终端就照常问。它的 `tool_input` 比 `PostToolUse` 多 `description` 和 `sandbox_permissions`，两者只能靠工具名加 `command` 对应。
+- 等待时按 Esc：钩子被直接杀掉（来不及删请求文件），随后有 `Interrupt` 事件。
+- **回复算用户说的话**：`codex queue --thread <会话编号> --message <文字>` 送达的是普通的用户消息（记录里是 `role: user`、`user.text`），空闲会话约 0.13 秒后开始处理，终端里也显示成用户输入。和 Claude Code、`agy` 的钩子送法不同，没有"不是用户输入"的标记。
+- 钩子设 `async: true` 可以在回合结束后继续等，不影响用户打字。每个会话最多同时 8 个，会话结束时被取消。
+- 新版的会话跑在共用的后台进程 `codex app-server` 里，**钩子的上级进程不可信**：所有会话的上级都是第一个启动它的那个终端。终端界面是另一个叫 `codex` 的进程，有终端编号，工作目录和会话的 `cwd` 相同。
+- 退出后约 60 秒才有 `SessionEnd`；后台进程被杀掉时没有。
+- 选择题 `request_user_input` 只在 Plan 模式可用，但默认模式下 `PreToolUse` 也会触发，不能据此弹出选择题。
+- 0.130.0 没有 `queue`、`SessionEnd`、`Interrupt` 和 `async`。
