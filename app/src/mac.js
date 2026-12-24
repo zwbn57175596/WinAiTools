@@ -142,6 +142,7 @@ module.exports = {
     window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     clickWithoutActivating(window);
   },
+  display: (screen) => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), // where the user works
   top: ({ workArea }) => workArea.y, // below the menu bar, where no notch can hide it
   inFront, jump, rememberForeground, restoreForeground,
 };

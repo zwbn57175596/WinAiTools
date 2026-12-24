@@ -8,6 +8,8 @@ const os = require("node:os");
 const path = require("node:path");
 
 const MAIN = path.join(__dirname, "../main.js");
+const DISPLAYS = [{ id: 1, bounds: { x: 0, y: 0, width: 1536 }, workArea: { x: 0, y: 38, width: 1536 } },
+  { id: 2, bounds: { x: -2000, y: 0, width: 2000 }, workArea: { x: -2000, y: 30, width: 2000 } }];
 
 async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail, agy = "unavailable", agyFail, platform = "win32" } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "main-"));
@@ -55,7 +57,8 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
     Tray: class { setToolTip() {} setContextMenu(menu) { world.menu = menu; } },
     dialog: { showMessageBox: async (options) => { world.dialogs.push(options); return { response: choose }; } }, nativeImage: { createFromBitmap: () => ({}) },
     powerMonitor: new EventEmitter(), ipcMain: { handle: (name, fn) => { (world.ipc ??= {})[name] = (...args) => fn({}, ...args); } },
-    screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1536 }, workArea: { x: 0, y: 38, width: 1536 } }) }) };
+    screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => DISPLAYS[0], getCursorScreenPoint: () => world.mouse ?? { x: 10, y: 10 },
+      getDisplayNearestPoint: ({ x }) => DISPLAYS[x < 0 ? 1 : 0] }) };
   const win32 = { foregroundExe: () => world.exe, rememberForeground() {}, restoreForeground() {}, focusTerminal: (window) => { world.focused.push(window ?? "any"); return world.focusable; },
     focusIde: (folder) => { world.ideFocused.push(folder); return world.ide; } };
   const tabs = { selectTab: async (tty) => {
@@ -478,6 +481,43 @@ test("on a Mac it stays out of the Dock and sits below the menu bar, on every de
   assert.deepEqual([w.policy, w.windows[0].options.type, calls.setBounds[0].y], ["accessory", "panel", 38]);
   assert.equal(calls.setVisibleOnAllWorkspaces[1].visibleOnFullScreen, true);
   assert.equal(w.dialogs[0].message, "要连接 Claude Code 吗？");
+});
+
+const placed = (w) => w.windows[0].calls.filter(([name]) => name === "setBounds").map(([, { x, y }]) => [x, y]);
+const polls = (t, times) => { for (let i = 0; i < times; i++) t.mock.timers.tick(250); };
+const MAIN_DISPLAY = [548, 38], OTHER_DISPLAY = [-1220, 30];
+
+test("on a Mac it follows the mouse to another display, once it stays there", async (t) => {
+  t.mock.method(os, "homedir", () => process.env.LOCALAPPDATA);
+  const w = await launch(t, { platform: "darwin" });
+  assert.deepEqual(placed(w), [MAIN_DISPLAY]);
+  w.mouse = { x: -5, y: 10 };
+  polls(t, 1);
+  w.mouse = { x: 5, y: 10 }; // only passing by
+  polls(t, 4);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY]);
+  w.mouse = { x: -5, y: 10 };
+  polls(t, 4);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY, OTHER_DISPLAY]);
+});
+
+test("on a Mac it stays where the user is typing a reply", async (t) => {
+  t.mock.method(os, "homedir", () => process.env.LOCALAPPDATA);
+  const w = await launch(t, { platform: "darwin" });
+  await w.ipc.setTyping(true);
+  w.mouse = { x: -5, y: 10 };
+  polls(t, 8);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY]);
+  await w.ipc.setTyping(false);
+  polls(t, 4);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY, OTHER_DISPLAY]);
+});
+
+test("on Windows it stays on the main display", async (t) => {
+  const w = await launch(t);
+  w.mouse = { x: -5, y: 10 };
+  polls(t, 8);
+  assert.equal(placed(w).length, 1);
 });
 
 test("on a Mac a question goes back to the program it came from", async (t) => {

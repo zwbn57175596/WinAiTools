@@ -10,6 +10,7 @@ const { Store } = require("./src/store");
 const HOME = desktop.folder();
 const SIZE = { width: 440, height: 600 };
 const POLL_EVERY = 250;
+const FOLLOW_AFTER = 500;
 const BEAT_EVERY = 5000;
 const LOG_AGAIN_AFTER = 10 * 60_000;
 const ACTIONS = new Set(["allow", "deny", "answer", "reply", "release"]);
@@ -37,6 +38,9 @@ const antigravity = {
 };
 let mailbox = null;
 let window = null;
+let shownOn = null; // the display's id
+let moving = null; // { id, since }: another display it may have to go to
+let typing = false;
 let tray = null;
 let muted = false;
 // { asked, connected: the version whose hooks are installed, the same for agy, agyChecked: the version that found no agy, autoHide, finishSound: false if switched off }
@@ -82,6 +86,7 @@ function createWindow() {
   window.webContents.on("render-process-gone", () => {
     window.setIgnoreMouseEvents(true, { forward: true }); // the new page starts out closed
     window.setFocusable(false);
+    typing = false;
     window.reload();
   });
   window.on("closed", () => { if (!quitting) createWindow(); });
@@ -90,9 +95,19 @@ function createWindow() {
 }
 
 function place() {
-  const display = screen.getPrimaryDisplay();
+  const display = desktop.display(screen);
   const { bounds } = display;
+  shownOn = display.id;
+  moving = null;
   window.setBounds({ x: bounds.x + Math.round((bounds.width - SIZE.width) / 2), y: desktop.top(display), ...SIZE });
+}
+
+/** Moves to the display the user works on, unless that would take a reply away from under their hands. */
+function follow(now) {
+  const { id } = desktop.display(screen);
+  if (id === shownOn || typing) moving = null;
+  else if (moving?.id !== id) moving = { id, since: now };
+  else if (now - moving.since >= FOLLOW_AFTER) place();
 }
 
 function onRequest(request) {
@@ -132,6 +147,7 @@ function tick() {
       store.answered(id, "release", now);
     }
     update(now);
+    follow(now);
     healthy = true;
   } catch (error) {
     healthy = false;
@@ -183,6 +199,7 @@ const handlers = {
   jump: (session) => desktop.jump(store.about(session), (error) => log(typeof error === "string" ? failure(error) : error)),
   setInteractive: (value) => window.setIgnoreMouseEvents(!value, { forward: true }),
   setTyping(value) {
+    typing = value;
     if (value) {
       desktop.rememberForeground();
       window.setFocusable(true);

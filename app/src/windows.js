@@ -44,6 +44,7 @@ module.exports = {
   prepareApp() {},
   windowOptions: {},
   prepareWindow() {},
+  display: (screen) => screen.getPrimaryDisplay(),
   top: ({ bounds }) => bounds.y,
   inFront, jump,
   rememberForeground: win32.rememberForeground,
