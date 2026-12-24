@@ -13,6 +13,7 @@ from typing import Callable, Iterator, Mapping, NamedTuple
 import agy_rules
 import install
 import install_agy
+import install_codex
 from overlay_ipc import Mailbox
 
 PYTHON = "/usr/bin/python3"  # what the hooks run with
@@ -42,7 +43,7 @@ def report(place: Place) -> int:
 
 
 def check(place: Place) -> list[Finding]:
-    agents = [*_claude(place), *_agy(place)]
+    agents = [*_claude(place), *_agy(place), *_codex(place)]
     findings = [*_overlay(place.overlay_dir), _python(), *agents]
     # Hooks that are there but outdated or switched off have been reported already.
     if all(level == "note" for level, _ in agents):
@@ -128,7 +129,15 @@ def _agy(place: Place) -> Iterator[Finding]:
         yield "note", "agy：还有别的 PreToolUse 钩子，所以浮窗只提醒，不能直接批准"
 
 
-def _connection(name: str, status: Callable[[], str]) -> Iterator[Finding]:
+def _codex(place: Place) -> Iterator[Finding]:
+    codex = Path(place.environ.get("CODEX_HOME") or place.user_home / ".codex")
+    findings = list(_connection("Codex", lambda: install_codex.status(codex, place.home, place.overlay_dir), "没有装，或者版本太旧"))
+    yield from findings
+    if findings[0][0] == "ok" and install_codex.untrusted(codex):
+        yield "bad", "Codex：钩子还没有被信任，不会有提醒。重新启动 Codex，在它的提示里选「Trust all」"
+
+
+def _connection(name: str, status: Callable[[], str], missing: str = "没有装") -> Iterator[Finding]:
     try:
         state = status()
     except SystemExit as error:  # the installer refuses to touch what it cannot read
@@ -138,7 +147,7 @@ def _connection(name: str, status: Callable[[], str]) -> Iterator[Finding]:
         "connected": ("ok", f"{name}：已连接"),
         "outdated": ("bad", f"{name}：{RECONNECT}"),
         "absent": ("note", f"{name}：没有连接"),
-        "unavailable": ("note", f"{name}：没有装"),
+        "unavailable": ("note", f"{name}：{missing}"),
     }[state]
 
 

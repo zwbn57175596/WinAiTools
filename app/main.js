@@ -36,6 +36,12 @@ const antigravity = {
   name: "Antigravity", asked: "agyAsked", connected: "agyConnected", connection: new Connection(HOOKS, undefined, "agy"),
   question: `要连接 ${desktop.where}Antigravity（agy）吗？`, file: "~/.gemini 里加上浮窗的钩子和一个不显示内容的状态栏命令",
 };
+const codex = {
+  name: "Codex", asked: "codexAsked", connected: "codexConnected", connection: new Connection(HOOKS, undefined, "codex"),
+  question: `要连接 ${desktop.where}Codex 吗？`, file: "~/.codex/hooks.json 里加上浮窗的钩子",
+  then: "还差一步：重新启动 Codex，它会说有新的钩子要检查，请选「Trust all」。在那之前，Codex 不会有任何提醒。",
+};
+const agents = [claude, antigravity, codex];
 let mailbox = null;
 let window = null;
 let shownAt = ""; // the display and the height there
@@ -44,7 +50,7 @@ let interactive = false;
 let typing = false;
 let tray = null;
 let muted = false;
-// { asked, connected: the version whose hooks are installed, the same for agy, agyChecked: the version that found no agy, autoHide, finishSound: false if switched off }
+// { asked, connected: the version whose hooks are installed, the same for agy and codex, agyChecked and codexChecked: the version that found none, autoHide, finishSound: false if switched off }
 let settings = {};
 let sent = "";
 let awake = 0; // like a clock, but stands still while the computer sleeps
@@ -175,7 +181,7 @@ function beat() {
 function update(now = Date.now()) {
   if (window.isDestroyed()) throw new Error("the window is gone");
   const view = { ...store.view(now), autoHide: Boolean(settings.autoHide) };
-  for (const { session, card } of view.rows) if (card?.type === "reply") card.asUser = desktop.canType(store.about(session));
+  for (const { session, source, card } of view.rows) if (card?.type === "reply") card.asUser = source === "Codex" || desktop.canType(store.about(session));
   const { needs } = view;
   const ring = chime.tick({
     needs: needs.map(({ key, session }) => ({ key, quiet: desktop.inFront(store.about(session)) })),
@@ -272,7 +278,7 @@ function drawMenu() {
     { label: "开机自动启动", type: "checkbox", checked: app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,
       click: (item) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: item.checked }) },
     { type: "separator" },
-    ...[claude, antigravity].map((agent) => settings[agent.connected]
+    ...agents.map((agent) => settings[agent.connected]
       ? { label: `断开 ${agent.name}`, click: () => disconnect(agent) }
       : { label: `连接 ${agent.name}`, click: () => connect(agent) }),
     { label: "退出", click: () => app.quit() },
@@ -298,7 +304,9 @@ function remember(changes) {
 async function connect(agent) {
   try {
     await agent.connection.connect();
+    const isNew = !settings[agent.connected];
     remember({ [agent.asked]: true, [agent.connected]: app.getVersion() });
+    if (isNew && agent.then) await dialog.showMessageBox({ type: "info", title: "会话浮窗", message: `已经连接 ${agent.name}`, detail: agent.then, buttons: ["好"] });
   } catch (error) {
     await tell(`没有连接上 ${agent.name}`, error.message);
   }
@@ -325,14 +333,19 @@ async function setUpConnections() {
       status = await claude.connection.status();
     } catch (error) {
       await tell("暂时连不上 Claude Code", error.message);
-      return; // agy lives in the same WSL
+      return; // the others live in the same WSL
     }
     await offer(claude, status);
   }
-  if (await undecided(antigravity) && settings.agyChecked !== app.getVersion()) {
-    const status = await antigravity.connection.status(); // if this fails it is only logged: agy may not even be in use
-    if (status === "unavailable") remember({ agyChecked: app.getVersion() });
-    else await offer(antigravity, status);
+  for (const [agent, checked] of [[antigravity, "agyChecked"], [codex, "codexChecked"]]) {
+    if (!(await undecided(agent)) || settings[checked] === app.getVersion()) continue;
+    try {
+      const status = await agent.connection.status();
+      if (status === "unavailable") remember({ [checked]: app.getVersion() });
+      else await offer(agent, status);
+    } catch (error) {
+      log(error); // it may not even be in use
+    }
   }
 }
 
@@ -359,7 +372,7 @@ async function offer(agent, status) {
 
 async function uninstall() {
   app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: false });
-  for (const { connection } of [claude, antigravity]) {
+  for (const { connection } of agents) {
     try {
       await connection.disconnect();
     } catch (error) {

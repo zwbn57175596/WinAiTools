@@ -17,6 +17,7 @@ python3 hooks/install.py install                       # copies hooks to ~/.loca
 python3 hooks/install.py doctor                        # why do alerts not arrive? only looks
 python3 hooks/install.py test                          # sends a made-up approval through the installed hook
 python3 hooks/install.py install agy                   # the same for Antigravity's CLI, in ~/.gemini; also uninstall and status
+python3 hooks/install.py install codex                 # the same for Codex, in ~/.codex; the user then has to trust the hooks in Codex
 ```
 
 Hook changes take effect only after running the installer script again. The installed overlay does that itself when `version` in `app/package.json` differs from the one it last connected, so bump the version for every release.
@@ -29,6 +30,7 @@ Hooks (`hooks/`, Python stdlib only, run in WSL) and the overlay (`app/`, Electr
 
 - `overlay_hook.py` has four modes. `event` reports and exits. `question` (PreToolUse on AskUserQuestion) and `permission` block until the overlay answers. `stop` uses `asyncRewake`: it waits in the background and exits 2 with the user's reply on stderr, which wakes the idle session. Claude Code marks that text as not being user input, so it does not count as the user's consent (`agy` does the same). Where it can, the overlay therefore types the reply into the session's terminal instead (`app/src/typing.js`, with `iterm.js` for iTerm2 and `wt.js` for Windows Terminal); it presses Enter only after it has seen the reply, and nothing else, in the input box.
 - `agy_hook.py` does the same for Antigravity's CLI (`agy`). Its `status` mode runs as agy's status line command and keeps a state file per agy process; without that file (`agy -p`) its hooks do nothing. `agy_rules.py` tells whether agy would certainly prompt; only then does the overlay show approve / deny. If somebody else's `PreToolUse` hook is there, it never is certain: that hook may allow the call. A detached `watch` process reports when agy quits.
+- `codex_hook.py` does the same for Codex. All its sessions run in one background service, so the hook finds the terminal's own `codex` process by the working directory; with several in one folder the tab stays unknown. A reply goes through `codex queue`, which Codex takes for the user's own words, so nothing is typed into its terminal. A detached `watch` process per session reports when the terminal program is gone. Codex remembers the user's trust by a hook's position in `~/.codex/hooks.json` and by its text: `install_codex.py` must never move other hooks, and changing our command or timeout makes every user trust it again.
 - The Antigravity IDE runs `agy --hub` in WSL and reads the same hooks. `agy_hook.py` recognises it by its command line, never waits there except for a question, and starts one `watch-ide` process per IDE (`agy_ide.py`), which reads Antigravity's databases read-only to notice waiting approvals and interrupts. Their format is internal: whatever cannot be read may only cost the alert.
 - Requests with `blocking: true` are not visible in the terminal while the hook waits, so `main.js` releases them as soon as the program they came from (terminal or IDE) is in front.
 - A hook that gets no valid answer prints nothing and exits 0, so the terminal takes over. Never turn that into an approval.
@@ -45,7 +47,7 @@ Hooks (`hooks/`, Python stdlib only, run in WSL) and the overlay (`app/`, Electr
 
 ## Goal
 
-Windows desktop tools for working with AI coding agents. The first tool is an always-on, compact overlay for Claude Code sessions, since 0.4.0 for Antigravity's CLI and since 0.5.0 for its IDE (`docs/superpowers/specs/2026-12-24-antigravity-*-design.md`):
+Windows desktop tools for working with AI coding agents. The first tool is an always-on, compact overlay for Claude Code sessions, since 0.4.0 for Antigravity's CLI and since 0.5.0 for its IDE (`docs/superpowers/specs/2026-12-24-antigravity-*-design.md`), and since 0.8.0 for Codex (`docs/superpowers/specs/2026-12-24-codex-design.md`):
 - a one-line summary per running session, shown on hover;
 - alerts when a session is waiting for confirmation or approval;
 - approve / deny, simple option picking (AskUserQuestion), and a small text input.

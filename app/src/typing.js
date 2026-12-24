@@ -68,4 +68,7 @@ function agentInFront(processes) {
 /** Without anything that a terminal would take for a key. */
 const printable = (text) => text.replace(/\r\n?/g, "\n").replaceAll("\t", " ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "");
 
-module.exports = { typeInto, agentInFront, NOT_IN_FRONT };
+/** Whether we know the input box of what runs there. Codex needs none of this: its hook delivers a reply as the user's. */
+const isKnown = (about) => about?.source !== "IDE" && about?.source !== "Codex";
+
+module.exports = { typeInto, agentInFront, isKnown, NOT_IN_FRONT };

@@ -42,7 +42,7 @@ const enters = (w) => w.written.filter((keys) => keys.includes("\r")).length;
 test("only a tab of iTerm2 can be typed into", () => {
   const { canType } = tab();
   assert.equal(canType(HERE), true);
-  for (const other of [null, { ...HERE, app: "com.apple.Terminal" }, { ...HERE, app: "" }, { ...HERE, tty: null }, { ...HERE, source: "IDE" }]) assert.equal(canType(other), false);
+  for (const other of [null, { ...HERE, app: "com.apple.Terminal" }, { ...HERE, app: "" }, { ...HERE, tty: null }, { ...HERE, source: "IDE" }, { ...HERE, source: "Codex" }]) assert.equal(canType(other), false);
 });
 
 test("a reply is pasted and then sent, in Claude Code and in agy", async () => {

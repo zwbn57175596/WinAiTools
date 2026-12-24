@@ -79,6 +79,8 @@
 - 退出后约 60 秒才有 `SessionEnd`；后台进程被杀掉时没有。
 - 选择题 `request_user_input` 只在 Plan 模式可用，但默认模式下 `PreToolUse` 也会触发，不能据此弹出选择题。
 - 0.130.0 没有 `queue`、`SessionEnd`、`Interrupt` 和 `async`。
+- 钩子收到的 `permission_mode` 在 Plan 模式里仍是 `default`（0.180.0，和文档不同）。模式只在会话记录里：最后一个 `collaboration_mode_kind`。
+- 空的组 `{"hooks": []}` 会被接受，可以占住位置，后面的钩子不用重新信任。断开再连接时，位置和文字没变的钩子也不用重新信任。
 
 ## 往 Windows Terminal 的会话里写字（2026-12-24，Windows Terminal 1.25.3131.0，WSL 2.7.3）
 

@@ -1,7 +1,7 @@
 // Types a reply into the iTerm2 tab of a session; see typing.js.
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
-const { typeInto, agentInFront, NOT_IN_FRONT } = require("./typing");
+const { typeInto, agentInFront, isKnown, NOT_IN_FRONT } = require("./typing");
 
 const ITERM = "com.googlecode.iterm2";
 const TIMEOUT = 60_000; // the first time macOS asks the user whether we may control iTerm2
@@ -29,7 +29,7 @@ const run = async (file, args) => (await promisify(execFile)(file, args, { timeo
 const tab = (...args) => run("/usr/bin/osascript", ["-e", SCRIPT, ...args]);
 
 function canType(about) {
-  return about?.app === ITERM && about.source !== "IDE" && Number.isInteger(about.tty) && about.tty >= 0;
+  return about?.app === ITERM && isKnown(about) && Number.isInteger(about.tty) && about.tty >= 0;
 }
 
 /** Resolves to why the reply was not sent, for the user to read, or "". `report` takes an error. */
