@@ -79,3 +79,11 @@
 - 退出后约 60 秒才有 `SessionEnd`；后台进程被杀掉时没有。
 - 选择题 `request_user_input` 只在 Plan 模式可用，但默认模式下 `PreToolUse` 也会触发，不能据此弹出选择题。
 - 0.130.0 没有 `queue`、`SessionEnd`、`Interrupt` 和 `async`。
+
+## 往 Windows Terminal 的会话里写字（2026-12-24，Windows Terminal 1.25.3131.0，WSL 2.7.3）
+
+- `AttachConsole(<wsl.exe 的进程号>)` 后，用 `WriteConsoleInputW` 写按键事件（只填字符，按下和松开各一次），WSL 里的程序就能收到；带上 `ESC[200~ … ESC[201~` 就是粘贴。`ReadConsoleOutputCharacterW` 能读屏幕，包括中文。标签页不用在最前面，焦点不变。
+- WSL 里写 OSC 0 设的标题，用 `GetConsoleTitleW` 读得到，即使 Windows Terminal 不显示它。可以用来对应 `/dev/pts/<n>` 和 `wsl.exe`。
+- 每个标签页有两个 `wsl.exe`，一个是另一个的子进程，接在同一个控制台上。
+- WSL 里的 `TIOCSTI` 是关掉的（`dev.tty.legacy_tiocsti = 0`），不能从里面写。
+- Windows 上文件不能叫 `con.ps1`：`con` 是保留的设备名。
