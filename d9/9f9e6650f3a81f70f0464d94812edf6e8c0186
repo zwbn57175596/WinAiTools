@@ -1,0 +1,27 @@
+app/main.js
+  s_709b1938088aee::t_5add10cdcacb1a 50,102-104,108,121-126,172
+app/src/desktop.js
+  s_709b1938088aee::t_6a53e35aa91784 5
+app/src/mac.js
+  s_709b1938088aee::t_90a6df0b97b3fd 49-59,62-80,83-85,103,105
+app/test/mac.test.js
+  s_709b1938088aee::t_fa471fdc4efd39 8-10,17-18,38-43,96-140
+app/test/main.test.js
+  s_709b1938088aee::t_c7194764742196 70,72,517-534
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "d99f9e6650f3a81f70f0464d94812edf6e8c0186",
+  "prompts": {},
+  "sessions": {
+    "s_709b1938088aee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "69861699-921d-4db8-a9f1-94c601a9d4d8",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
