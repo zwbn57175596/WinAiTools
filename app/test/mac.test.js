@@ -10,7 +10,7 @@ const settled = () => new Promise(setImmediate);
 
 /** The real mac.js, with stand-ins for the program in front and for the commands it runs. */
 function mac(answer = () => "") {
-  const world = { front: "com.example.game", pid: 1, ran: [], reports: [], passive: [] };
+  const world = { front: "com.example.game", pid: 1, ran: [], reports: [], passive: [], fullScreen: [] };
   const execFile = (file, args, _options, done) => {
     world.ran.push([file.split("/").at(-1), ...args]);
     const result = answer(file, args);
@@ -19,7 +19,7 @@ function mac(answer = () => "") {
     else done(null, { stdout: result });
   };
   const load = Module._load;
-  Module._load = (name, ...rest) => name === "./objc" ? { frontmost: () => ({ id: world.front, pid: world.pid }), clickWithoutActivating: (window) => world.passive.push(window) }
+  Module._load = (name, ...rest) => name === "./objc" ? { frontmost: () => ({ id: world.front, pid: world.pid }), clickWithoutActivating: (window) => world.passive.push(window), showsFullScreen: (id) => world.fullScreen.includes(id) }
     : name === "node:child_process" ? { execFile } : load(name, ...rest);
   delete require.cache[FILE];
   try {
@@ -35,6 +35,15 @@ test("clicking the window must not make the overlay the program in front", () =>
   const w = mac(), window = { setVisibleOnAllWorkspaces() {} };
   w.prepareWindow(window);
   assert.deepEqual(w.passive, [window]);
+});
+
+test("it sits below the menu bar, and at the very top where a full-screen program hides that", () => {
+  const w = mac(), display = { id: 7, internal: false, bounds: { y: 10 }, workArea: { y: 40 } };
+  assert.equal(w.top(display), 40);
+  w.fullScreen = [7];
+  assert.equal(w.top(display), 10);
+  assert.equal(w.top({ ...display, id: 8 }), 40);
+  assert.equal(w.top({ ...display, internal: true }), 40); // a notch may be there
 });
 
 test("knows when the user looks at the program of a session", () => {

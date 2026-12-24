@@ -38,8 +38,9 @@ const antigravity = {
 };
 let mailbox = null;
 let window = null;
-let shownOn = null; // the display's id
-let moving = null; // { id, since }: another display it may have to go to
+let shownAt = ""; // the display and the height there
+let moving = null; // { to, since }: another place it may have to go to
+let interactive = false;
 let typing = false;
 let tray = null;
 let muted = false;
@@ -87,6 +88,7 @@ function createWindow() {
     window.setIgnoreMouseEvents(true, { forward: true }); // the new page starts out closed
     window.setFocusable(false);
     typing = false;
+    interactive = false;
     window.reload();
   });
   window.on("closed", () => { if (!quitting) createWindow(); });
@@ -94,20 +96,26 @@ function createWindow() {
   place();
 }
 
-function place() {
+function target() {
   const display = desktop.display(screen);
-  const { bounds } = display;
-  shownOn = display.id;
-  moving = null;
-  window.setBounds({ x: bounds.x + Math.round((bounds.width - SIZE.width) / 2), y: desktop.top(display), ...SIZE });
+  return { display, y: desktop.top(display) };
 }
 
-/** Moves to the display the user works on, unless that would take a reply away from under their hands. */
+const nameOf = ({ display, y }) => `${display.id} ${y}`;
+
+function place(to = target()) {
+  const { bounds } = to.display;
+  shownAt = nameOf(to);
+  moving = null;
+  window.setBounds({ x: bounds.x + Math.round((bounds.width - SIZE.width) / 2), y: to.y, ...SIZE });
+}
+
+/** Moves to where the user works, unless that would take the overlay away from under their hands. */
 function follow(now) {
-  const { id } = desktop.display(screen);
-  if (id === shownOn || typing) moving = null;
-  else if (moving?.id !== id) moving = { id, since: now };
-  else if (now - moving.since >= FOLLOW_AFTER) place();
+  const to = target(), name = nameOf(to);
+  if (name === shownAt || typing || interactive) moving = null;
+  else if (moving?.to !== name) moving = { to: name, since: now };
+  else if (now - moving.since >= FOLLOW_AFTER) place(to);
 }
 
 function onRequest(request) {
@@ -197,7 +205,10 @@ const handlers = {
   },
   /** Resolves to what went wrong, for the user to read, or "". */
   jump: (session) => desktop.jump(store.about(session), (error) => log(typeof error === "string" ? failure(error) : error)),
-  setInteractive: (value) => window.setIgnoreMouseEvents(!value, { forward: true }),
+  setInteractive(value) {
+    interactive = value;
+    window.setIgnoreMouseEvents(!value, { forward: true });
+  },
   setTyping(value) {
     typing = value;
     if (value) {
@@ -344,7 +355,7 @@ function start() {
   desktop.prepareApp(app);
   createWindow();
   createTray();
-  for (const change of ["display-metrics-changed", "display-added", "display-removed"]) screen.on(change, place);
+  for (const change of ["display-metrics-changed", "display-added", "display-removed"]) screen.on(change, () => place());
   powerMonitor.on("resume", beat);
   beat();
   setInterval(beat, BEAT_EVERY);

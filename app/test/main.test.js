@@ -69,7 +69,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
 
   const load = Module._load;
   const saved = { argv: process.argv, env: process.env.LOCALAPPDATA, platform: Object.getOwnPropertyDescriptor(process, "platform") };
-  const objc = { frontmost: () => ({ id: world.exe, pid: 1 }), clickWithoutActivating() {} };
+  const objc = { frontmost: () => ({ id: world.exe, pid: 1 }), clickWithoutActivating() {}, showsFullScreen: () => Boolean(world.fullScreen) };
   const child = { execFile: (file, args, _options, done) => { world.asked = (world.asked ?? 0) + 1; world.reply = (stdout) => done(null, { stdout }); } };
   const listeners = process.listeners("uncaughtException"), rejections = process.listeners("unhandledRejection");
   Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/objc") ? objc : name === "node:child_process" && platform === "darwin" ? child : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
@@ -511,6 +511,21 @@ test("on a Mac it stays where the user is typing a reply", async (t) => {
   await w.ipc.setTyping(false);
   polls(t, 4);
   assert.deepEqual(placed(w), [MAIN_DISPLAY, OTHER_DISPLAY]);
+});
+
+test("on a Mac it moves to the top edge for a full-screen program, and back, but not under the mouse", async (t) => {
+  t.mock.method(os, "homedir", () => process.env.LOCALAPPDATA);
+  const w = await launch(t, { platform: "darwin" });
+  w.fullScreen = true;
+  await w.ipc.setInteractive(true);
+  polls(t, 8);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY]);
+  await w.ipc.setInteractive(false);
+  polls(t, 4);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY, [548, 0]]);
+  w.fullScreen = false;
+  polls(t, 4);
+  assert.deepEqual(placed(w), [MAIN_DISPLAY, [548, 0], MAIN_DISPLAY]);
 });
 
 test("on Windows it stays on the main display", async (t) => {

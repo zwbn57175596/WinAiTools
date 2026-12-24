@@ -2,7 +2,7 @@ const { execFile } = require("node:child_process");
 const os = require("node:os");
 const path = require("node:path");
 const { promisify } = require("node:util");
-const { frontmost, clickWithoutActivating } = require("./objc");
+const { frontmost, clickWithoutActivating, showsFullScreen } = require("./objc");
 
 const TIMEOUT = 60_000; // the first time macOS asks the user whether we may control the terminal
 const NOT_ALLOWED = /-1743/;
@@ -143,6 +143,7 @@ module.exports = {
     clickWithoutActivating(window);
   },
   display: (screen) => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), // where the user works
-  top: ({ workArea }) => workArea.y, // below the menu bar, where no notch can hide it
+  // Below the menu bar. A full-screen program hides that; a built-in display may have a notch there instead.
+  top: ({ id, internal, bounds, workArea }) => !internal && showsFullScreen(id) ? bounds.y : workArea.y,
   inFront, jump, rememberForeground, restoreForeground,
 };

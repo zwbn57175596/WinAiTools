@@ -30,4 +30,40 @@ function clickWithoutActivating(window) {
   if (native && sendWithSelector(native, selector("respondsToSelector:"), method)) sendBool(native, method, true);
 }
 
-module.exports = { frontmost, clickWithoutActivating };
+const FULL_SCREEN = 4;
+let spaces; // null: this macOS does not have the calls
+const names = new Map(); // display id → its name for the calls below
+
+function loadSpaces() {
+  try {
+    const skylight = koffi.load("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight");
+    const services = koffi.load("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices");
+    const foundation = koffi.load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
+    return {
+      connection: skylight.func("SLSMainConnectionID", "int", [])(),
+      current: skylight.func("SLSManagedDisplayGetCurrentSpace", "uint64", ["int", "void *"]),
+      type: skylight.func("SLSSpaceGetType", "int", ["int", "uint64"]),
+      uuid: services.func("CGDisplayCreateUUIDFromDisplayID", "void *", ["uint32"]),
+      text: foundation.func("CFUUIDCreateString", "void *", ["void *", "void *"]),
+      release: foundation.func("CFRelease", "void", ["void *"]),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a display shows a full-screen program now. There is no public way to ask; without an answer it is false. */
+function showsFullScreen(id) {
+  if (spaces === undefined) spaces = loadSpaces();
+  if (!spaces) return false;
+  if (!names.has(id)) {
+    const uuid = spaces.uuid(id);
+    if (!uuid) return false;
+    names.set(id, spaces.text(null, uuid)); // kept for good, there are only a few displays
+    spaces.release(uuid);
+  }
+  const space = spaces.current(spaces.connection, names.get(id));
+  return Boolean(space) && spaces.type(spaces.connection, space) === FULL_SCREEN;
+}
+
+module.exports = { frontmost, clickWithoutActivating, showsFullScreen };
