@@ -1,0 +1,71 @@
+app/main.js
+  s_709b1938088aee::t_6f62bee21ca05c 38,40-45,54-55,286,339,343-351,378
+app/renderer/view.js
+  s_709b1938088aee::t_d8bb6295c5b90d 264
+app/src/ide.js
+  s_709b1938088aee::t_197403211b9a04 1-8,15
+app/src/mac.js
+  s_709b1938088aee::t_fdcfaa29a2c00c 5,64,66,91,93,96
+app/src/store.js
+  s_709b1938088aee::t_a9ecc626a486b4 1,7,151
+app/src/win32.js
+  s_709b1938088aee::t_0afd3e299e49a8 63,69
+app/src/windows.js
+  s_709b1938088aee::t_85264745bfea7e 2,11,16-17,36-37,40
+CLAUDE.md
+  s_709b1938088aee::t_65f3c830326ba8 20,34,50
+README.md
+  s_709b1938088aee::t_8686f9e2121e50 18-19
+app/package-lock.json
+  s_709b1938088aee::t_49f05ec9640970 3,9
+app/package.json
+  s_709b1938088aee::t_482f40f639d9d5 3
+app/test/ide.test.js
+  s_709b1938088aee::t_4fe80df9f37592 17-20
+app/test/mac.test.js
+  s_709b1938088aee::t_4d99b4eee55e23 60,75-76
+app/test/main.test.js
+  s_709b1938088aee::t_0e4b6104ca4dad 14,22,28-29,32,63,422,430-440,493-495,542-549
+app/test/store.test.js
+  s_709b1938088aee::t_4ef53bbd43841e 435-441
+app/test/view.test.js
+  s_709b1938088aee::t_291c768bfb11a2 519-526
+docs/spikes.md
+  s_709b1938088aee::t_162952b6e850ca 71-83
+docs/superpowers/specs/2026-12-25-copilot-design.md
+  s_709b1938088aee::t_b118bdcdd5796c 1-60
+hooks/agy_hook.py
+  s_709b1938088aee::t_e6f7cb01904eeb 339-340
+hooks/copilot_hook.py
+  s_709b1938088aee::t_91f58022db6616 1-188
+hooks/copilot_log.py
+  s_709b1938088aee::t_525aa3ae164b96 1-123
+hooks/doctor.py
+  s_709b1938088aee::t_c858f36856fbbb 16,46,132-135
+hooks/install.py
+  s_709b1938088aee::t_77c5d0987df078 1,3,6,25-26,200,206-210,222
+hooks/install_copilot.py
+  s_709b1938088aee::t_e4f7a1677587d4 1-50
+hooks/tests/test_copilot.py
+  s_709b1938088aee::t_06800d5ccaf489 1-351
+hooks/tests/test_doctor.py
+  s_709b1938088aee::t_473cd7e2cc74a5 12,115-122
+hooks/tests/test_install_copilot.py
+  s_709b1938088aee::t_bfefb586abb598 1-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "aafbff95a573161de02f4128a43e8232cf437e61",
+  "prompts": {},
+  "sessions": {
+    "s_709b1938088aee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "69861699-921d-4db8-a9f1-94c601a9d4d8",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
