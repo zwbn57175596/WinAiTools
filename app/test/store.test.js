@@ -432,6 +432,13 @@ test("an IDE conversation that is done leaves after 30 quiet minutes, one that n
   assert.deepEqual(listed(80 * MIN), ["done", "terminal", "works"]);
 });
 
+test("a Copilot session leaves like one of the IDE", () => {
+  const s = new Store();
+  s.event(ide("stop", { source: "Copilot", text: "做完了。" }), 0);
+  assert.equal(s.view(30 * MIN - 1).rows.length, 1);
+  assert.equal(s.view(30 * MIN).rows.length, 0);
+});
+
 test("where a session runs is known, also for its alerts", () => {
   const s = new Store();
   s.event(ide("stop", { text: "要提交吗？" }), 0);

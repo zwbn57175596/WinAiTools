@@ -68,6 +68,19 @@
 - 没找到能可靠读出当前权限模式的地方，所以不在浮窗里批准。
 - 窗口标题形如 `crypto-quant-trading [WSL: ubuntu-24.04] - Antigravity IDE - 文件名`，程序是 `Antigravity IDE.exe`。
 
+## VS Code 里的 Copilot（2026-12-25，VS Code 1.151.1，Copilot 运行时 1.0.125，macOS，隔离环境加假模型）
+
+- VS Code 启动 `copilot-runtime --headless`，读 `~/.copilot/hooks/*.json`，不读 `~/.claude/settings.json`。`COPILOT_HOME` 和 `__CFBundleIdentifier` 钩子都能拿到。不登录也能连本机的假模型：用 VS Code 自带的 SDK，`github.capi.enabled` 设成 false，再给一个 `openai` 类型的 provider。
+- 事件名用大写开头（`UserPromptSubmit`、`Stop`）时，字段是下划线格式，和 Claude Code 差不多。子代理的事件多一个 `agent_id`。
+- 每个操作都会触发 `PermissionRequest` 钩子和 `permission_prompt` 通知，VS Code 自动放行的也一样，所以不能用来提醒。
+- `~/.copilot/session-state/<编号>/events.jsonl` 约 0.2 秒内写入。用户最近 12 个会话的 1363 次批准里，自动放行的都不到 0.3 秒，用户点的几乎都更久。
+- `ErrorOccurred` 钩子每次重试都触发。真正失败时才有一条 `session.error`。
+- 按停止没有 `Stop` 钩子，记录里有 `abort`。
+- `Stop` 钩子运行时，最后一句话可能还没写进记录，要等一下。
+- 后台子代理做完后，主会话自己开新一轮，会触发 `UserPromptSubmit`。
+- VS Code 经常自己重启这个运行时，也会回收空闲会话，都会触发 `SessionEnd`，原因都写 `user_exit`。
+- 官方文档：`PreToolUse` 钩子出错（非 0 退出）时，操作会被拒绝。没有实测。
+
 ## Codex 命令行（2026-12-23 和 24，0.130.0、0.179.0、0.180.0，隔离环境加假模型，Linux）
 
 - 钩子格式和 Claude Code 几乎一样，放在 `$CODEX_HOME/hooks.json`。新增或改过的钩子要用户在启动时选「Trust all」才会运行。

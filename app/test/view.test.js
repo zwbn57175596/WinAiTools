@@ -516,6 +516,14 @@ test("a long project name does not push the agent's name out", async () => {
   assert.ok(tag.width > 15 && tag.x + tag.width <= what.x, JSON.stringify([tag, what]));
 });
 
+test("a Copilot session names VS Code on its button", async () => {
+  await push(view(row({ source: "Copilot", text: "等你批准：git push" })));
+  await open();
+  await page.locator("#list .open").click();
+  await button("跳到 VS Code").click();
+  assert.deepEqual(await calls("jump"), [["s1"]]);
+});
+
 test("an IDE conversation names the IDE on its buttons", async () => {
   await openCard(question, { source: "IDE" });
   assert.equal(await button("去 IDE 处理").count(), 1);

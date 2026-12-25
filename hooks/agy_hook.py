@@ -336,8 +336,8 @@ def _started(pid: int) -> int | str | None:
     return process.started if process else None
 
 
-def _start_watching(pid: int, mode: str = "watch") -> None:
-    subprocess.Popen([sys.executable, os.path.abspath(__file__), mode, str(pid)], start_new_session=True, cwd="/",
+def _start_watching(pid: int, mode: str = "watch", script: str = __file__) -> None:
+    subprocess.Popen([sys.executable, os.path.abspath(script), mode, str(pid)], start_new_session=True, cwd="/",
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

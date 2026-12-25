@@ -1,10 +1,10 @@
+const { ideOf } = require("./ide");
 const { isQuestion, lastParagraph } = require("./question");
 
 const STALE_AFTER = 30 * 60_000;
 const FORGET_AFTER = 24 * 60 * 60_000;
 const ORPHAN_AFTER = 60_000;
-const IDE = "IDE"; // conversations there are never closed, so a finished one has to leave by itself
-const LEAVE_AFTER = 30 * 60_000;
+const LEAVE_AFTER = 30 * 60_000; // conversations in an IDE are never closed, so a finished one has to leave by itself
 const LEVEL_ORDER = { need: 0, busy: 1, done: 2, stale: 3 };
 
 const projectOf = (cwd) => cwd.split("/").filter(Boolean).at(-1) ?? "未知项目";
@@ -148,7 +148,7 @@ class Store {
   view(now) {
     for (const s of this.#sessions.values()) {
       const orphaned = s.orphanSince !== null && s.level !== "busy" && now - s.orphanSince >= ORPHAN_AFTER;
-      const left = s.source === IDE && s.level === "done" && !this.#need(s) && now - s.seen >= LEAVE_AFTER;
+      const left = ideOf(s) && s.level === "done" && !this.#need(s) && now - s.seen >= LEAVE_AFTER;
       if (orphaned || left || now - s.seen >= FORGET_AFTER) this.#sessions.delete(s.id);
     }
     const inOrder = [...this.#sessions.values()].map((s) => this.#row(s, now));

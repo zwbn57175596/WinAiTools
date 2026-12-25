@@ -13,6 +13,7 @@ from typing import Callable, Iterator, Mapping, NamedTuple
 import agy_rules
 import install
 import install_agy
+import install_copilot
 from overlay_ipc import Mailbox
 
 PYTHON = "/usr/bin/python3"  # what the hooks run with
@@ -42,7 +43,7 @@ def report(place: Place) -> int:
 
 
 def check(place: Place) -> list[Finding]:
-    agents = [*_claude(place), *_agy(place)]
+    agents = [*_claude(place), *_agy(place), *_copilot(place)]
     findings = [*_overlay(place.overlay_dir), _python(), *agents]
     # Hooks that are there but outdated or switched off have been reported already.
     if all(level == "note" for level, _ in agents):
@@ -126,6 +127,10 @@ def _agy(place: Place) -> Iterator[Finding]:
     yield from _connection("agy", lambda: install_agy.status(gemini, place.home, place.overlay_dir))
     if agy_rules.load(gemini, "").others_decide:
         yield "note", "agy：还有别的 PreToolUse 钩子，所以浮窗只提醒，不能直接批准"
+
+
+def _copilot(place: Place) -> Iterator[Finding]:
+    yield from _connection("Copilot", lambda: install_copilot.status(place.user_home / ".copilot", place.home, place.overlay_dir))
 
 
 def _connection(name: str, status: Callable[[], str]) -> Iterator[Finding]:

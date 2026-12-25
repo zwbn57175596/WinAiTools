@@ -35,7 +35,14 @@ const claude = {
 const antigravity = {
   name: "Antigravity", asked: "agyAsked", connected: "agyConnected", connection: new Connection(HOOKS, undefined, "agy"),
   question: `要连接 ${desktop.where}Antigravity（agy）吗？`, file: "~/.gemini 里加上浮窗的钩子和一个不显示内容的状态栏命令",
+  checked: "agyChecked",
 };
+const copilot = {
+  name: "Copilot", asked: "copilotAsked", connected: "copilotConnected", connection: new Connection(HOOKS, undefined, "copilot"),
+  question: `要连接 ${desktop.where}Copilot（VS Code）吗？`, file: "~/.copilot/hooks 里加一个浮窗自己的钩子文件",
+  checked: "copilotChecked",
+};
+const agents = [claude, antigravity, copilot];
 let mailbox = null;
 let window = null;
 let shownAt = ""; // the display and the height there
@@ -44,7 +51,8 @@ let interactive = false;
 let typing = false;
 let tray = null;
 let muted = false;
-// { asked, connected: the version whose hooks are installed, the same for agy, agyChecked: the version that found no agy, autoHide, finishSound: false if switched off }
+// { asked, connected: the version whose hooks are installed, the same for agy and copilot, agyChecked and
+// copilotChecked: the version that did not find them, autoHide, finishSound: false if switched off }
 let settings = {};
 let sent = "";
 let awake = 0; // like a clock, but stands still while the computer sleeps
@@ -275,7 +283,7 @@ function drawMenu() {
     { label: "开机自动启动", type: "checkbox", checked: app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,
       click: (item) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: item.checked }) },
     { type: "separator" },
-    ...[claude, antigravity].map((agent) => settings[agent.connected]
+    ...agents.map((agent) => settings[agent.connected]
       ? { label: `断开 ${agent.name}`, click: () => disconnect(agent) }
       : { label: `连接 ${agent.name}`, click: () => connect(agent) }),
     { label: "退出", click: () => app.quit() },
@@ -328,14 +336,19 @@ async function setUpConnections() {
       status = await claude.connection.status();
     } catch (error) {
       await tell("暂时连不上 Claude Code", error.message);
-      return; // agy lives in the same WSL
+      return; // the others live in the same WSL
     }
     await offer(claude, status);
   }
-  if (await undecided(antigravity) && settings.agyChecked !== app.getVersion()) {
-    const status = await antigravity.connection.status(); // if this fails it is only logged: agy may not even be in use
-    if (status === "unavailable") remember({ agyChecked: app.getVersion() });
-    else await offer(antigravity, status);
+  for (const agent of [antigravity, copilot]) {
+    if (!await undecided(agent) || settings[agent.checked] === app.getVersion()) continue;
+    try {
+      const status = await agent.connection.status();
+      if (status === "unavailable") remember({ [agent.checked]: app.getVersion() });
+      else await offer(agent, status);
+    } catch (error) {
+      log(error); // no more than that: it may not even be in use
+    }
   }
 }
 
@@ -362,7 +375,7 @@ async function offer(agent, status) {
 
 async function uninstall() {
   app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: false });
-  for (const { connection } of [claude, antigravity]) {
+  for (const { connection } of agents) {
     try {
       await connection.disconnect();
     } catch (error) {
