@@ -12,7 +12,7 @@
 ## TERMINAL_RACE
 
 - **批准框**：`PermissionRequest` 钩子等待时，终端照常显示批准框，两边都能答。
-- **auto 模式下的例外**（2026-12-25，2.1.358，macOS）：像 `rm $L/$f` 这样的“危险 rm”，要等 `PermissionRequest` 钩子结束后才显示批准框，之前只有一行“running PermissionRequest hook”。钩子返回 `allow` 也没用，照样再问，而且 2 分钟后自动拒绝；返回 `deny` 有用。这时钩子的输入里没有 `permission_suggestions`。手动、`acceptEdits` 和 `bypassPermissions` 模式下没有这个问题。“询问”规则触发的批准，输入里有时也没有这个字段，但批准框照常显示、`allow` 有用。没试过：安全检查多次拦下之后的批准（假模型通不过那个检查）。
+- **auto 模式下的例外**（2026-12-25，2.1.358，macOS）：像 `rm $L/$f` 这样的“危险 rm”，要等 `PermissionRequest` 钩子结束后才显示批准框，之前只有一行“running PermissionRequest hook”。钩子返回 `allow` 也没用，照样再问，而且 2 分钟后自动拒绝；返回 `deny` 有用。这时钩子的输入里没有 `permission_suggestions`。手动、`acceptEdits` 和 `bypassPermissions` 模式下没有这个问题。“询问”规则触发的批准，输入里有时也没有这个字段，但批准框照常显示、`allow` 有用。0.8.2 起钩子这时不等待，只提醒“到终端批准”；用户在日常会话里试过：批准框马上出现，批准一次就执行。没试过：安全检查多次拦下之后的批准（假模型通不过那个检查）。
 - **在终端批准**：钩子**不会**被结束，会一直等下去。所以要用 `PostToolUse` / `PostToolUseFailure` 撤卡片。
 - **在终端拒绝或按 Esc**：钩子立即收到 SIGTERM，并触发 `Interrupt` 事件；不触发 `Stop`。
 - `PermissionRequest` 的输入里没有 `tool_use_id`，`PreToolUse` 里有。两者只能靠工具名加输入内容对应。
