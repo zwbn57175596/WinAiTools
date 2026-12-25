@@ -1,0 +1,49 @@
+CLAUDE.md
+  s_6f80332696a910::t_8c94310d05bba8 34
+README.md
+  s_6f80332696a910::t_bc5b323582af1e 18
+app/main.js
+  s_6f80332696a910::t_f6610b32fb49e8 43,370
+app/package-lock.json
+  s_6f80332696a910::t_7e45fb6542af9e 3,9
+app/package.json
+  s_6f80332696a910::t_94d3e88c9caa25 3
+app/renderer/style.css
+  s_6f80332696a910::t_0a788aa8de93f9 77
+app/src/store.js
+  s_6f80332696a910::t_3c896c3c49a735 120,187-190,192
+app/test/main.test.js
+  s_6f80332696a910::t_04488d1e927577 441-455,457,560
+docs/spikes.md
+  s_6f80332696a910::t_bf45982e3e9bcc 82-83
+hooks/tests/test_copilot.py
+  s_6f80332696a910::t_c5a4d13422e476 12,192,197-199,206,212-213,219,223-224,231-324,448-449,451
+hooks/tests/test_install_copilot.py
+  s_6f80332696a910::t_36f2199dcafeac 2,33-35,37,42-52
+app/test/store.test.js
+  s_6f80332696a910::t_6a8a2929c42f3f 435-441
+docs/superpowers/specs/2026-12-25-copilot-design.md
+  s_6f80332696a910::t_ab4781b4f0254a 3,17-19,28-29,57-61
+hooks/copilot_hook.py
+  s_6f80332696a910::t_ff5f85cd445ca4 4,7-8,28,77-139,244-248
+hooks/copilot_log.py
+  s_6f80332696a910::t_4c9345a6b725d1 15,34,48,53,55,57,59,65
+hooks/install_copilot.py
+  s_6f80332696a910::t_d491a127468d1c 13,17-21,52-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "81d875ae1072cd2cc7d3107e49001ad9555ab1ec",
+  "prompts": {},
+  "sessions": {
+    "s_6f80332696a910": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1b3ea09-e4ec-4204-aa0c-6dfa1ab18bf9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
