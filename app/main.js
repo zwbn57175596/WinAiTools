@@ -54,7 +54,6 @@ let healthy = true; // whether the last tick got all the way to the window
 const toRelease = new Set(); // requests that belong in the terminal
 const arrived = new Map(); // questions, until it is known whether the user was right there → where the session runs
 const blocking = new Map(); // requests that cannot be seen where they came from until we let go of them → where the session runs
-const replies = new Map(); // requests for a reply → their session
 const typed = new Set(); // replies on their way into a terminal
 const logged = new Map(); // error → when it was last written
 
@@ -127,14 +126,18 @@ function onRequest(request) {
   const about = store.about(request.session);
   if (request.type === "question") arrived.set(request.id, about);
   if (request.blocking) blocking.set(request.id, about);
-  if (request.type === "reply") replies.set(request.id, request.session);
+  // While agy's Stop hook waits, agy looks busy and holds back what the user types. A reply that we can type into the
+  // terminal does not need the hook. Claude Code's hook waits in the background and bothers nobody.
+  if (request.type === "reply" && request.source === "agy" && desktop.canType(about)) {
+    store.keep(request.id);
+    toRelease.add(request.id);
+  }
 }
 
 function onDrop(id) {
   arrived.delete(id);
   toRelease.delete(id);
   blocking.delete(id);
-  replies.delete(id);
   store.dropRequest(id, Date.now());
 }
 
@@ -197,9 +200,9 @@ function update(now = Date.now()) {
 
 const report = (error) => log(typeof error === "string" ? failure(error) : error);
 
-/** The hook that waits for a reply ends by itself, as when the user types in the terminal. */
+/** A hook that still waits for the reply ends by itself, as when the user types in the terminal. */
 async function typeReply(id, about, text) {
-  if (!mailbox.waits(id)) return false;
+  if (!store.keeps(id) && !mailbox.waits(id)) return false;
   if (typed.has(id)) return "正在发送，请稍等。";
   typed.add(id);
   try {
@@ -216,7 +219,7 @@ async function typeReply(id, about, text) {
 const handlers = {
   /** true: done, false: nobody waits for it any more, or the reason why it did not work, for the user to read. */
   answer(id, action, extra) {
-    const about = action === "reply" ? store.about(replies.get(id)) : null;
+    const about = action === "reply" ? store.about(store.replyTo(id)) : null;
     if (about && desktop.canType(about)) return typeReply(id, about, String(extra?.text ?? ""));
     if (!ACTIONS.has(action) || !mailbox.answer(id, action, extra)) return false;
     arrived.delete(id);
@@ -226,7 +229,7 @@ const handlers = {
     return true;
   },
   dismiss(session) {
-    store.dismiss(session, Date.now());
+    for (const id of store.dismiss(session, Date.now())) toRelease.add(id);
     update();
   },
   /** Resolves to what went wrong, for the user to read, or "". */

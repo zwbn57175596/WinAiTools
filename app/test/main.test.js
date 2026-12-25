@@ -265,6 +265,70 @@ test("where nothing can be typed, the hook still passes the reply on", async (t)
   assert.deepEqual([w.typed, answered(w)], [[], ["reply"]]);
 });
 
+// agy looks busy for as long as its Stop hook waits, and holds back what the user types.
+const idle = { ...waiting, source: "agy" };
+const stopReading = (w) => fs.rmSync(path.join(w.root, "requests", "reply-s1-0000aaaa.json")); // as the hook does once it has its answer
+
+for (const platform of ["darwin", "win32"]) test(`on ${platform} agy's hook is let go at once, and the reply can still be typed`, async (t) => {
+  const w = await waitingForReply(t, platform, idle);
+  assert.deepEqual(answered(w), ["release"]);
+  stopReading(w);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual([replyCard(w).id, replyCard(w).asUser], [idle.id, true]);
+  w.typeProblem = "终端里有字";
+  assert.equal(await w.ipc.answer(idle.id, "reply", { text: "可以" }), "终端里有字");
+  w.typeProblem = "";
+  assert.equal(await w.ipc.answer(idle.id, "reply", { text: "可以" }), true);
+  assert.deepEqual(w.typed, [[3, "可以"], [3, "可以"]]);
+  assert.equal(replyCard(w), null);
+  assert.equal(await w.ipc.answer(idle.id, "reply", { text: "可以" }), false);
+  assert.equal(w.typed.length, 2);
+});
+
+test("a message typed in agy's terminal takes the reply box away", async (t) => {
+  const w = await waitingForReply(t, "darwin", idle);
+  stopReading(w);
+  w.put("events/1.json", { kind: "prompt", session: "s1", cwd: "/w/p", source: "agy", tty: 3, app: "iterm" });
+  t.mock.timers.tick(500);
+  assert.equal(replyCard(w), null);
+  assert.equal(await w.ipc.answer(idle.id, "reply", { text: "可以" }), false);
+  assert.deepEqual(w.typed, []);
+});
+
+test("where nothing can be typed, agy's hook goes on waiting for the reply", async (t) => {
+  const w = await waitingForReply(t, "darwin", { ...idle, app: "" });
+  t.mock.timers.tick(2000);
+  assert.deepEqual(answered(w), []);
+  assert.equal(await w.ipc.answer(idle.id, "reply", { text: "可以" }), true);
+  assert.deepEqual([w.typed, answered(w)], [[], ["reply"]]);
+});
+
+test("where nothing can be typed, dismissing lets agy's hook go and closes the reply box", async (t) => {
+  const w = await waitingForReply(t, "darwin", { ...idle, app: "" });
+  assert.equal(replyCard(w).holds, true);
+  await w.ipc.dismiss("s1");
+  assert.equal(replyCard(w), null);
+  t.mock.timers.tick(250);
+  assert.deepEqual(answered(w), ["release"]);
+  assert.equal(await w.ipc.answer(idle.id, "reply", { text: "可以" }), false);
+});
+
+for (const [name, request] of [["agy in a terminal we can type into", idle], ["Claude Code", { ...waiting, app: "" }]]) {
+  test(`dismissing leaves the reply box of ${name}`, async (t) => {
+    const w = await waitingForReply(t, "darwin", request);
+    const before = answered(w);
+    await w.ipc.dismiss("s1");
+    t.mock.timers.tick(500);
+    assert.deepEqual([replyCard(w).id, replyCard(w).holds, answered(w)], [request.id, false, before]);
+  });
+}
+
+test("Claude Code's hook waits in the background, so it is not let go", async (t) => {
+  const w = await waitingForReply(t, "darwin");
+  t.mock.timers.tick(2000);
+  assert.deepEqual(answered(w), []);
+});
+
 test("the window is shown once and never hidden, or it would stop taking clicks", async (t) => {
   const w = await launch(t);
   const shown = () => w.windows[0].calls.map(([name]) => name).filter((name) => ["showInactive", "show", "hide"].includes(name));

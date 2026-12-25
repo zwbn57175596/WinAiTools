@@ -380,6 +380,40 @@ test("an agy session stays listed after its reply hook ends, because its end is 
   }
 });
 
+test("a kept reply box outlives its hook, until the session goes on or stops again", () => {
+  const kept = () => {
+    const s = new Store();
+    s.request({ ...reply(), source: "agy" }, 0); // the overlay may read it before the stop event
+    s.keep(reply().id);
+    s.event(agy("stop", { text: "做完了。" }), 1);
+    s.answered(reply().id, "release", 2);
+    s.dropRequest(reply().id, 3);
+    assert.equal(only(s, 4).card.id, reply().id);
+    assert.deepEqual([s.keeps(reply().id), s.replyTo(reply().id)], [true, "s1"]);
+    return s;
+  };
+  for (const kind of ["prompt", "interrupted"]) {
+    const s = kept();
+    s.event(agy(kind), 5);
+    assert.deepEqual([only(s, 6).card, s.keeps(reply().id), s.replyTo(reply().id)], [null, false, undefined], kind);
+  }
+  const s = kept();
+  s.request({ ...reply(), id: "reply-s1-2", source: "agy" }, 5);
+  assert.equal(only(s, 6).card.id, "reply-s1-2");
+  assert.equal(s.replyTo(reply().id), undefined);
+});
+
+test("dismissing names the reply hooks that hold up their session, and never a decision", () => {
+  const s = new Store();
+  s.event(agy("stop", { text: "要提交吗？" }), 0);
+  s.request({ ...reply(), source: "agy" }, 1);
+  s.request(perm("permission-s1-9", { source: "agy", agent: "sub" }), 1);
+  assert.deepEqual(s.dismiss("s1", 2), [reply().id]);
+  assert.equal(only(s, 3).card.id, "permission-s1-9");
+  assert.deepEqual(s.dismiss("s1", 4), []);
+  assert.deepEqual(s.dismiss("nobody", 4), []);
+});
+
 const ide = (kind, extra = {}) => ev(kind, { source: "IDE", tty: null, ...extra });
 
 test("an IDE conversation that is done leaves after 30 quiet minutes, one that needs the user or works does not", () => {

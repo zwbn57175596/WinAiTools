@@ -243,9 +243,11 @@ function drawReply({ card, level, session, source }) {
     }
   });
   // A hook passes it on, and agents do not take what a hook says for the user's word.
-  const hint = card.asUser ? [] : [el("div", { className: "hint", textContent: "在这里回复只作为提示送达，不能代表你同意。要表示同意，请到终端里回复。" })];
+  const words = "在这里回复只作为提示送达，不能代表你同意。要表示同意，请到终端里回复。";
+  const held = card.holds ? "等你回复时，终端里会一直显示在忙；不回复就点「知道了」。" : "";
+  const hint = card.asUser ? [] : [el("div", { className: "hint", textContent: words + held })];
   return [el("div", { className: "body", textContent: card.text || "已完成" }), box, ...hint,
-    el("div", { className: "actions" }, action("发送", reply, "main"), action(`跳到${home(source)}`.trim(), () => jump(session)), ...dismissal(level))];
+    el("div", { className: "actions" }, action("发送", reply, "main"), action(`跳到${home(source)}`.trim(), () => jump(session)), ...dismissal(level, card.holds))];
 }
 
 function drawPlain({ text, level, session, source }) {
@@ -269,8 +271,8 @@ function handBack(card, session, source) {
   });
 }
 
-function dismissal(level) {
-  return level === "need" ? [action("知道了", () => overlay.dismiss(selected.session))] : [];
+function dismissal(level, held = false) {
+  return level === "need" || held ? [action("知道了", () => overlay.dismiss(selected.session))] : [];
 }
 
 async function send(card, kind, extra = {}) {

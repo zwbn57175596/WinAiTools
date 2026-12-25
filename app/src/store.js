@@ -17,6 +17,7 @@ const str = (value) => (typeof value === "string" ? value : "");
  * A session is waiting ("need") while it has an alert or an undismissed permission or
  * question card. Otherwise its own activity ("busy" or "done") decides. A card can be
  * "released": the overlay can no longer answer it, but the terminal is still waiting.
+ * A reply card can be "kept": no hook waits for it, the reply is typed into the terminal.
  */
 class Store {
   #sessions = new Map();
@@ -65,18 +66,35 @@ class Store {
     if (s.cards.some((card) => card.id === request.id)) return;
     if (s.alert?.reason === "permission_prompt") s.alert = null;
     if (request.type !== "reply" && !request.agent) s.level = "busy"; // it is in the middle of a tool call
+    if (request.type === "reply") s.cards = s.cards.filter((card) => !card.kept);
     s.cards.push({
-      id: request.id, type: request.type, since: now, dismissed: false, released: false,
+      id: request.id, type: request.type, since: now, dismissed: false, released: false, kept: false,
       digest: request.digest, agent: str(request.agent),
       tool: str(request.tool), detail: str(request.detail),
       questions: Array.isArray(request.questions) ? request.questions : [],
     });
   }
 
+  /** The reply box stays when its hook ends. It goes when the session goes on, which every agent reports. */
+  keep(id) {
+    const { card } = this.#find(id);
+    if (card) card.kept = true;
+  }
+
+  keeps(id) {
+    return Boolean(this.#find(id).card?.kept);
+  }
+
+  /** The session that a reply box belongs to, or undefined if it is gone. */
+  replyTo(id) {
+    const { s, card } = this.#find(id);
+    return card?.type === "reply" ? s.id : undefined;
+  }
+
   /** The hook stopped waiting without an answer from the overlay. */
   dropRequest(id, now) {
     const { s, card } = this.#find(id);
-    if (!card) return;
+    if (!card || card.kept) return;
     if (card.type !== "reply") {
       card.released = true;
       return;
@@ -90,7 +108,7 @@ class Store {
     const { s, card } = this.#find(id);
     if (!card) return;
     if (action === "release") {
-      card.released = true;
+      card.released = !card.kept;
       return;
     }
     s.cards = s.cards.filter((other) => other !== card);
@@ -99,14 +117,18 @@ class Store {
     this.#activity(s, "busy", card.type === "reply" ? "收到你的回复" : s.text, now);
   }
 
+  /** Returns the ids of the reply hooks to let go of: the user is not going to answer here. */
   dismiss(session, now) {
     const s = this.#sessions.get(session);
-    if (!s) return;
+    if (!s) return [];
     const text = this.#need(s)?.text ?? s.text;
     s.seen = now;
     s.alert = null;
     for (const card of s.cards) card.dismissed = true;
     this.#activity(s, "done", text, now);
+    const holding = s.cards.filter((card) => this.#holds(s, card));
+    for (const card of holding) card.released = true;
+    return holding.map((card) => card.id);
   }
 
   /**
@@ -160,6 +182,11 @@ class Store {
     s.seen = now;
     s.orphanSince = null;
     return s;
+  }
+
+  /** Whether a session is held up until the user replies. Claude Code's hook waits in the background. */
+  #holds(s, card) {
+    return card.type === "reply" && s.source === "agy" && !card.kept && !card.released;
   }
 
   #find(id) {
@@ -228,7 +255,7 @@ class Store {
       ?? (s.level === "busy" ? undefined : usable[0]);
     if (!card) return null;
     const { type, id, tool, detail, questions } = card;
-    return { type, id, tool, detail, questions, text: type === "reply" ? s.alert?.text ?? s.closing : "" };
+    return { type, id, tool, detail, questions, holds: this.#holds(s, card), text: type === "reply" ? s.alert?.text ?? s.closing : "" };
   }
 
   #label(s, project) {

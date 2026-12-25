@@ -355,6 +355,13 @@ test("a finished session can be answered but has nothing to dismiss", async () =
   assert.equal(await button("知道了").count(), 0);
 });
 
+test("a session that is held up by its reply box says so and can be let go", async () => {
+  await openCard({ ...reply("全部通过。"), asUser: false, holds: true }, { level: "done", text: "全部通过。" });
+  assert.match(await page.locator(".hint").textContent(), /知道了/);
+  await button("知道了").click();
+  assert.deepEqual(await calls("dismiss"), [["s1"]]);
+});
+
 test("the chime plays without errors", async () => {
   await page.evaluate(() => window.chime());
   await page.waitForTimeout(50);
