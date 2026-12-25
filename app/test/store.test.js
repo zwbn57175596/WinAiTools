@@ -216,6 +216,39 @@ test("the permission notification is not counted twice, in either order", () => 
   }
 });
 
+const elsewhere = (extra = {}) => ev("attention", { text: "到终端批准：rm $X/a", reason: "permission_prompt", digest: "d1", ...extra });
+
+test("an approval that only the terminal can give stays until that call is over", () => {
+  const s = new Store();
+  s.event(elsewhere(), 0);
+  const [{ key }] = s.view(1).needs;
+  s.event(ev("tool", { text: "rm $X/a" }), 100); // the report of the same call may come later than the alert
+  s.event(ev("settled", { digest: "another" }), 5000);
+  s.event(ev("attention", { text: "Claude needs your permission", reason: "permission_prompt" }), 6000);
+  assert.deepEqual([only(s, 6001).level, only(s, 6001).text, s.view(6001).needs[0].key], ["need", "到终端批准：rm $X/a", key]);
+  s.event(ev("settled", { digest: "d1" }), 7000);
+  assert.equal(only(s, 7001).level, "busy");
+});
+
+test("an approval refused in the terminal is over when the agent goes on", () => {
+  for (const [event, level] of [[ev("tool", { text: "x" }), "busy"], [ev("prompt"), "busy"], [ev("stop", { text: "好。" }), "done"], [ev("interrupted"), "done"]]) {
+    const s = new Store();
+    s.event(elsewhere(), 0);
+    s.event(event, 3000);
+    assert.equal(only(s, 3001).level, level);
+  }
+});
+
+test("an approval for a subagent is over with the subagent's call, whatever the main session does", () => {
+  const s = new Store();
+  s.event(elsewhere({ agent: "a1" }), 0);
+  for (const kind of ["tool", "prompt", "stop"]) s.event(ev(kind, { text: "好。", background: true }), 3000);
+  s.event(ev("tool", { text: "x", agent: "a2" }), 3000);
+  assert.equal(only(s, 3001).level, "need");
+  s.event(ev("settled", { digest: "d1", agent: "a1" }), 4000);
+  assert.equal(only(s, 4001).level, "busy");
+});
+
 test("any event creates a session and end removes it", () => {
   const s = new Store();
   s.event(ev("tool", { text: "x" }), 0);
