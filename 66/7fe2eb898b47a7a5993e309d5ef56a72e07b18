@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-25-copilot-design.md
+  s_709b1938088aee::t_e0b7b0489b1b45 59,61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "667fe2eb898b47a7a5993e309d5ef56a72e07b18",
+  "prompts": {},
+  "sessions": {
+    "s_709b1938088aee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "69861699-921d-4db8-a9f1-94c601a9d4d8",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
