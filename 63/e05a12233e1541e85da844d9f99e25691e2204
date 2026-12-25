@@ -1,0 +1,33 @@
+CLAUDE.md
+  s_a5cebc78399f9d::t_13b92de3389ed6 36
+app/package-lock.json
+  s_a5cebc78399f9d::t_4ddd285723b0e8 3,9
+app/package.json
+  s_a5cebc78399f9d::t_00c57a02adbd65 3
+app/src/store.js
+  s_a5cebc78399f9d::t_5abf9259c8d05b 8,22,36,52-53,216-222,227-232,236,247-248
+app/test/store.test.js
+  s_a5cebc78399f9d::t_ac8ba2ac6f548a 219-251
+docs/spikes.md
+  s_a5cebc78399f9d::t_78a7340efa5f4f 15
+hooks/overlay_hook.py
+  s_a5cebc78399f9d::t_ac731386016d49 116-122
+hooks/tests/test_hook.py
+  s_a5cebc78399f9d::t_dcaefb65005110 85-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "63e05a12233e1541e85da844d9f99e25691e2204",
+  "prompts": {},
+  "sessions": {
+    "s_a5cebc78399f9d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_a5cebc78399f9d",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
