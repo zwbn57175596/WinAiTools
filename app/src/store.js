@@ -117,7 +117,7 @@ class Store {
     this.#activity(s, "busy", card.type === "reply" ? "收到你的回复" : s.text, now);
   }
 
-  /** Returns the ids of the reply hooks to let go of: the user is not going to answer here. */
+  /** Returns the ids of the hooks to let go of: the user is not going to answer here. */
   dismiss(session, now) {
     const s = this.#sessions.get(session);
     if (!s) return [];
@@ -184,9 +184,12 @@ class Store {
     return s;
   }
 
-  /** Whether a session is held up until the user replies. Claude Code's hook waits in the background. */
+  /**
+   * Whether a session is held up until its hook is let go of, although the user will not answer here.
+   * Claude Code's reply hook waits in the background. VS Code shows a question of Copilot only after the hook.
+   */
   #holds(s, card) {
-    return card.type === "reply" && s.source === "agy" && !card.kept && !card.released;
+    return !card.kept && !card.released && { agy: "reply", Copilot: "question" }[s.source] === card.type;
   }
 
   #find(id) {

@@ -12,7 +12,7 @@ from typing import Callable, NamedTuple
 
 from overlay_hook import FILE_VERBS, _text, describe
 
-SETTLES_WITHIN = 1  # seconds; VS Code answers in less than 0.3 if it does not ask the user
+SETTLES_WITHIN = 1  # seconds; VS Code answers in less than 0.3 if it does not ask the user, and our question hook is as fast
 QUESTIONS = {"ask_user"}
 FILE_TOOLS = {"view": "Read", "create": "Write", "edit": "Edit"}
 
@@ -31,8 +31,7 @@ class Log:
         self._clock = clock
         self._position = start
         self._rest = b""  # the beginning of a line that is still being written
-        self._approvals = {}  # request → (since when, text)
-        self._questions = {}  # tool call → text
+        self._asked = {}  # request or tool call → (since when, text)
 
     def follow(self, since: str) -> News:
         """Reads on. Only what the main agent did after `since` is news, because a turn before it may have been written down late."""
@@ -46,27 +45,24 @@ class Log:
 
     def waiting(self) -> str:
         """What the user is asked for, or "" if nothing."""
-        asked = list(self._questions.values())
-        asked += [text for began, text in self._approvals.values() if self._clock() - began >= SETTLES_WITHIN]
-        return asked[0] if asked else ""
+        return next((text for began, text in self._asked.values() if self._clock() - began >= SETTLES_WITHIN), "")
 
     def _take(self, record: dict, since: str, news: News) -> News:
         kind, data, agent = record["type"], record.get("data") or {}, record.get("agentId")
         if kind == "permission.requested":
-            self._approvals[data["requestId"]] = (self._clock(), _approval(data.get("permissionRequest")))
+            self._asked[data["requestId"]] = (self._clock(), _approval(data.get("permissionRequest")))
         elif kind == "permission.completed":
-            self._approvals.pop(data["requestId"], None)
+            self._asked.pop(data["requestId"], None)
         elif kind == "tool.execution_complete":
-            self._questions.pop(data["toolCallId"], None)
+            self._asked.pop(data["toolCallId"], None)
         elif kind == "tool.execution_start" and data["toolName"] in QUESTIONS:
-            self._questions[data["toolCallId"]] = _text(data["arguments"].get("message")) or "有问题要你选"
+            self._asked[data["toolCallId"]] = (self._clock(), _text(data["arguments"].get("message")) or "有问题要你选")
         elif kind == "subagent.started":
             self.agents.add(agent)
         elif kind in ("subagent.completed", "subagent.failed"):
             self.agents.discard(agent)
         elif kind == "abort":
-            self._approvals.clear()
-            self._questions.clear()
+            self._asked.clear()
             self.agents.clear()
         if agent:
             return news

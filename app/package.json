@@ -1,6 +1,6 @@
 {
   "name": "winaitools-overlay",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "Windows overlay for Claude Code sessions running in WSL",
   "main": "main.js",

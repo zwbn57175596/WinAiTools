@@ -432,6 +432,13 @@ test("an IDE conversation that is done leaves after 30 quiet minutes, one that n
   assert.deepEqual(listed(80 * MIN), ["done", "terminal", "works"]);
 });
 
+test("dismissing a question names the hook only where that brings the question back", () => {
+  const ask = (source) => ({ v: 1, id: `question-${source}`, type: "question", session: source, cwd: "/w/p", source, blocking: true, questions: [] });
+  const s = new Store();
+  for (const source of ["Copilot", "agy", "IDE"]) s.request(ask(source), 0);
+  assert.deepEqual(["Copilot", "agy", "IDE"].map((session) => s.dismiss(session, 1)), [["question-Copilot"], [], []]);
+});
+
 test("a Copilot session leaves like one of the IDE", () => {
   const s = new Store();
   s.event(ide("stop", { source: "Copilot", text: "做完了。" }), 0);

@@ -1,9 +1,11 @@
 """Tells the overlay about Copilot's sessions in VS Code.
 
 Usage: copilot_hook.py hook         one of Copilot's hooks, with its JSON on stdin
+       copilot_hook.py question     the hook before Copilot asks the user something, with its JSON on stdin
        copilot_hook.py watch <pid>  follows the sessions of one VS Code until it is closed
 
-The hooks report that a turn begins and ends, and never wait. Everything else comes from Copilot's own record of
+The hooks report that a turn begins and ends, and never wait, except for the answer to a question: VS Code shows that
+one only after the hook. The overlay lets go of it as soon as VS Code is in front. Everything else comes from Copilot's own record of
 the session (see copilot_log.py): a hook cannot tell an approval that the user has to give from one that VS Code
 gives by itself. VS Code restarts Copilot's process many times a day and puts idle sessions away, so a session
 only ends with VS Code itself. Whatever goes wrong, the hooks print nothing and exit 0.
@@ -23,7 +25,7 @@ import agy_ide
 import processes
 from agy_hook import _start_watching, _started
 from copilot_log import Log
-from overlay_hook import _text, place, session_process
+from overlay_hook import DECISION_SECONDS, _checked_answers, _text, place, session_process
 from overlay_ipc import Mailbox, overlay_root
 
 SOURCE = "Copilot"
@@ -70,6 +72,69 @@ def on_hook(payload: dict, box: Mailbox, turns: Turns, copilot: Path, runtime: i
         turns.stop(session, background)
         if box.alive():
             box.post_event({"kind": "stop", **message(session, cwd), "text": log.words if log else "", "background": background})
+
+
+def on_question(payload: dict, box: Mailbox, turns: Turns) -> dict | None:
+    """What the hook prints, or None to let VS Code ask."""
+    session = payload["session_id"]
+    turn = turns.all().get(session)
+    if payload["tool_name"] != "AskUserQuestion" or payload.get("agent_id") or not turn or not turn["running"] or not box.alive():
+        return None
+    fields = _fields(payload["tool_input"])
+    if not fields:
+        return None
+    pid, started = turn["runtime"]
+
+    def still_wanted() -> bool:
+        return bool((turns.all().get(session) or {}).get("running")) and _started(pid) == started
+
+    questions = [question for _, question, _ in fields]
+    request = {"type": "question", **message(session, _text(payload.get("cwd"))), "blocking": True, "questions": questions}
+    answer = box.ask(request, DECISION_SECONDS, still_wanted)
+    if _checked_answers(answer, questions) is None:
+        return None
+    lines = [_answer(name, question["multiSelect"], values, answer["answers"][question["question"]]) for name, question, values in fields]
+    # A hook cannot answer the question itself, but the model reads the reason of a refusal.
+    reason = "\n".join(["这不是拒绝：用户已在会话浮窗里回答了这个问题，请按答案继续。", *lines])
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}
+
+
+def _fields(asked: dict) -> list[tuple[str, dict, dict]]:
+    """Each field of the form as (name, question for the overlay, label → value). Empty if it takes more than choosing."""
+    try:
+        properties = list(asked["requestedSchema"]["properties"].items())
+        fields = [_field(name, field, asked["message"] if i == 0 else "", len(properties) == 1) for i, (name, field) in enumerate(properties)]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return []
+    texts = {question["question"] for _, question, _ in fields}
+    return fields if len(texts) == len(fields) else []  # the overlay tells the answers apart by the question
+
+
+def _field(name: str, field: dict, message: str, alone: bool) -> tuple[str, dict, dict]:
+    many = field["type"] == "array"
+    choices = field["items"] if many else field
+    if field["type"] == "boolean":
+        values, labels = [True, False], ["是", "否"]
+    elif "enum" in choices:
+        values = choices["enum"]
+        labels = choices.get("enumNames") or values
+    else:
+        titled = choices.get("oneOf") or choices["anyOf"]
+        values, labels = [choice["const"] for choice in titled], [choice["title"] for choice in titled]
+    if not labels or len(labels) != len(values) or len(set(labels)) != len(labels) or not all(isinstance(label, str) and label for label in labels):
+        raise ValueError("not a list to choose from")
+    preset = field.get("default")
+    preset = preset if isinstance(preset, list) else [preset]
+    options = [{"label": label, **({"description": "默认"} if value in preset else {})} for label, value in zip(labels, values)]
+    title = "" if alone and message else _text(field.get("title")) or name
+    text = "\n".join(part for part in (_text(message), title, _text(field.get("description"))) if part)
+    return name, {"question": text, "multiSelect": many, "options": options}, dict(zip(labels, values))
+
+
+def _answer(name: str, many: bool, values: dict, labels: list[str]) -> str:
+    chosen = [values[label] for label in labels]
+    shown = "" if chosen == labels else f"（{'、'.join(labels)}）"
+    return f"{name} = {json.dumps(chosen if many else chosen[0], ensure_ascii=False)}{shown}"
 
 
 def _finished_log(turn: dict) -> Log:
@@ -176,6 +241,11 @@ def main() -> None:
         if root is None or runtime is None or "--headless" not in processes.arguments(runtime):
             return
         host = processes.find(runtime).parent
+        if sys.argv[1] == "question":
+            output = on_question(payload, Mailbox(root), Turns(states, host))
+            if output:
+                sys.stdout.buffer.write(json.dumps(output).encode())
+            return
         copilot = Path(os.environ.get("COPILOT_HOME") or Path.home() / ".copilot")
         on_hook(payload, Mailbox(root), Turns(states, host), copilot, runtime)
         if payload["hook_event_name"] == "UserPromptSubmit":

@@ -10,10 +10,15 @@ import shutil
 from pathlib import Path
 
 from install import copy_files, files_current, remove_files
+from overlay_hook import DECISION_SECONDS
 
 COPILOT = Path.home() / ".copilot"
 NAME = "winaitools.json"
-EVENTS = ("UserPromptSubmit", "Stop")  # not PreToolUse: Copilot refuses the tool call when that hook fails
+EVENTS = {
+    "UserPromptSubmit": {"mode": "hook", "timeoutSec": 5},
+    "Stop": {"mode": "hook", "timeoutSec": 5},
+    "PreToolUse": {"mode": "question", "timeoutSec": DECISION_SECONDS + 60, "matcher": "ask_user"},  # no other tool
+}
 
 
 def install(copilot: Path, home: Path, overlay_dir: Path) -> None:
@@ -44,7 +49,9 @@ def _ours(copilot: Path) -> Path:
 
 def _content(home: Path) -> str:
     script = home / "hooks" / "copilot_hook.py"
-    # A session may still hold this command after uninstalling.
-    command = f"test ! -f {script} || exec /usr/bin/python3 {script} hook"
-    entry = {"type": "command", "command": command, "timeoutSec": 5}
-    return json.dumps({"version": 1, "hooks": {event: [entry] for event in EVENTS}}, indent=2) + "\n"
+
+    def entry(mode: str, **fields) -> dict:
+        # A session may still hold this command after uninstalling. Copilot refuses the tool call if a PreToolUse hook fails.
+        return {"type": "command", "command": f"test ! -f {script} || /usr/bin/python3 {script} {mode}; exit 0", **fields}
+
+    return json.dumps({"version": 1, "hooks": {event: [entry(**fields)] for event, fields in EVENTS.items()}}, indent=2) + "\n"

@@ -1,6 +1,6 @@
 # 支持 VS Code 里的 Copilot：设计
 
-状态：2026-12-25 用户同意方向，让直接做。没写到的地方和 [Antigravity IDE](2026-12-24-antigravity-ide-design.md) 一样。
+状态：2026-12-25 用户同意方向，让直接做。同一天试用 0.8.0：提醒正常，但选择题没有选项，用户同意在 0.8.1 加上。没写到的地方和 [Antigravity IDE](2026-12-24-antigravity-ide-design.md) 一样。
 
 ## 为什么做
 
@@ -14,7 +14,9 @@ Copilot 的会话和其他会话在同一个列表里，带 `Copilot` 标记。
 |---|---|
 | 在干活 | 显示正在做什么 |
 | 停下了 | 像在提问就提醒，否则标为完成；**不能在浮窗里回复**，点「跳转」去 VS Code |
-| 等你批准、问选择题 | 提醒并给「跳转」；在 VS Code 里处理后自动撤掉提醒 |
+| 等你批准 | 提醒并给「跳转」；在 VS Code 里处理后自动撤掉提醒 |
+| 问选择题（0.8.1） | 浮窗直接显示选项，点一下就能答。VS Code 在最前面、点「知道了」、超时或出错时，题目回到 VS Code |
+| 问题里有要打字的栏 | 只提醒，在 VS Code 里答 |
 | VS Code 自动放行的操作 | 只更新状态，不打扰 |
 | 模型接口报错 | 重试时不提醒，真正失败才提醒 |
 | 按停止 | 标为“已中断” |
@@ -23,7 +25,8 @@ Copilot 的会话和其他会话在同一个列表里，带 `Copilot` 标记。
 
 ## 怎么实现
 
-- **两个钩子**：`~/.copilot/hooks/winaitools.json` 是浮窗自己的文件，只挂 `UserPromptSubmit` 和 `Stop`，都马上返回。不挂 `PreToolUse`，因为那个钩子出错时 Copilot 会拒绝操作。
+- **选择题的钩子（0.8.1）**：`PreToolUse` 只匹配 `ask_user`，等浮窗的答案，再用“拒绝”的理由带给模型，和 `agy` 一样。命令永远以 0 退出，所以钩子坏了题目也照常出现。这一轮停下或 Copilot 的进程没了，它就不再等。
+- **两个钩子**：`~/.copilot/hooks/winaitools.json` 是浮窗自己的文件，`UserPromptSubmit` 和 `Stop` 都马上返回。别的操作不挂 `PreToolUse`，因为那个钩子出错时 Copilot 会拒绝操作。
 - **其余看会话记录**：每个 VS Code 配一个很小的后台进程，有会话在跑时每 0.5 秒只读地看一次 `~/.copilot/session-state/<编号>/events.jsonl` 新增的部分。
 - **怎么知道真的在等批准**：每个操作都会有一条 `permission.requested`，自动放行的 0.3 秒内就有 `permission.completed`。等了 1 秒还没有，就是在等用户。
 - **会话结束不算数**：VS Code 经常自己重启 Copilot 的后台、回收空闲会话，所以不理会 `SessionEnd`。只有 VS Code 自己的进程没了，才算关掉。
@@ -51,7 +54,11 @@ Copilot 的会话和其他会话在同一个列表里，带 `Copilot` 标记。
 
 真的 Copilot 运行时、钩子、安装脚本和浮窗的 `Mailbox`、`Store`，假模型：批准、自动放行、选择题、按停止、报错、重试后恢复、后台子代理、关闭，都对。
 
-**还没试：** 真实 VS Code 里的提醒和跳转；Windows 加 WSL；工作区文件（`.code-workspace`）里跳转会不会多开一个窗口。
+选择题（0.8.1）：在浮窗里答、点「知道了」交还、浮窗没开、70 秒后才答、等待中按停止，都对。
+
+真实 VS Code 里：新开的对话有提醒。
+
+**还没试：** 真实 VS Code 里在浮窗答选择题，以及真实模型是否照答案继续；跳转；Windows 加 WSL；工作区文件（`.code-workspace`）里跳转会不会多开一个窗口。
 
 ## 验收
 

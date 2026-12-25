@@ -40,6 +40,7 @@ const antigravity = {
 const copilot = {
   name: "Copilot", asked: "copilotAsked", connected: "copilotConnected", connection: new Connection(HOOKS, undefined, "copilot"),
   question: `要连接 ${desktop.where}Copilot（VS Code）吗？`, file: "~/.copilot/hooks 里加一个浮窗自己的钩子文件",
+  note: "已经打开的对话要新开才有提醒，或者完全退出 VS Code 再打开。",
   checked: "copilotChecked",
 };
 const agents = [claude, antigravity, copilot];
@@ -366,7 +367,7 @@ async function offer(agent, status) {
   }
   const { response } = await dialog.showMessageBox({
     type: "question", title: "会话浮窗", message: agent.question,
-    detail: `会在 ${agent.file}，改动前先备份，你原有的设置不变。随时可以在托盘图标的菜单里断开。`,
+    detail: `会在 ${agent.file}，改动前先备份，你原有的设置不变。随时可以在托盘图标的菜单里断开。${agent.note ?? ""}`,
     buttons: ["连接", "以后再说"], defaultId: 0, cancelId: 1,
   });
   if (response === 0) await connect(agent);

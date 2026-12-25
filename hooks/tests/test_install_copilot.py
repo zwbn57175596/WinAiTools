@@ -1,4 +1,5 @@
 import json
+import subprocess
 
 import pytest
 
@@ -29,11 +30,24 @@ def folder(tmp_path):
 def test_install_adds_a_file_of_our_own(folder, home, overlay):
     copilot.install(folder, home, overlay)
     data = json.loads((folder / "hooks/winaitools.json").read_text())
-    assert data["version"] == 1 and set(data["hooks"]) == {"UserPromptSubmit", "Stop"}
+    assert data["version"] == 1 and set(data["hooks"]) == {"UserPromptSubmit", "Stop", "PreToolUse"}
+    [asked] = data["hooks"].pop("PreToolUse")
+    assert asked["matcher"] == "ask_user" and asked["timeoutSec"] > 7200
     for [entry] in data["hooks"].values():
-        assert entry["command"].endswith("winaitools/hooks/copilot_hook.py hook") and entry["timeoutSec"] == 5
+        assert "winaitools/hooks/copilot_hook.py hook;" in entry["command"] and entry["timeoutSec"] == 5 and "matcher" not in entry
     assert (folder / "hooks/mine.json").read_text() == OTHER
     assert (home / "hooks/copilot_hook.py").exists() and (home / "hooks/copilot_log.py").exists()
+
+
+@pytest.mark.parametrize("script", [None, "raise SystemExit(3)", "import os; os.kill(os.getpid(), 9)", "syntax error"])
+def test_a_broken_hook_never_fails(folder, home, overlay, script):
+    """Copilot refuses the tool call when its PreToolUse hook fails."""
+    copilot.install(folder, home, overlay)
+    installed = home / "hooks/copilot_hook.py"
+    installed.unlink() if script is None else installed.write_text(script)
+    for [entry] in json.loads((folder / "hooks/winaitools.json").read_text())["hooks"].values():
+        done = subprocess.run(["/bin/sh", "-c", entry["command"]], input=b"{}", capture_output=True, timeout=20)
+        assert (done.returncode, done.stdout) == (0, b"")
 
 
 def test_status(folder, home, overlay, tmp_path):

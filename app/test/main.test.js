@@ -438,8 +438,23 @@ test("a Copilot session is in VS Code", async (t) => {
   assert.match(await w.ipc.jump("s1"), /没有找到 VS Code/);
 });
 
+test("dismissing a question of Copilot lets VS Code ask it, and it is over when it is answered there", async (t) => {
+  const w = await launch(t);
+  w.put("requests/question-s1-0000aaaa.json", { ...question, source: "Copilot", blocking: true });
+  t.mock.timers.tick(500);
+  await w.ipc.dismiss("s1");
+  t.mock.timers.tick(250);
+  assert.deepEqual(answered(w), ["release"]);
+  w.put("events/1.json", { kind: "attention", session: "s1", cwd: "/w/p", source: "Copilot", text: "?", reason: "permission_prompt" });
+  t.mock.timers.tick(500);
+  assert.notEqual(w.windows[0].sent.findLast(([name]) => name === "view")[1].rows[0].level, "need"); // the watcher sees it waiting in VS Code; the user knows
+  w.put("events/2.json", { kind: "tool", session: "s1", cwd: "/w/p", source: "Copilot", text: "" });
+  t.mock.timers.tick(500);
+  assert.equal(w.windows[0].sent.findLast(([name]) => name === "view")[1].rows[0].level, "busy");
+});
+
 test("a question goes back to the program it came from, and only to that one", async (t) => {
-  for (const [source, elsewhere, home] of [["IDE", "windowsterminal.exe", "antigravity ide.exe"], ["agy", "antigravity ide.exe", "windowsterminal.exe"]]) {
+  for (const [source, elsewhere, home] of [["Copilot", "windowsterminal.exe", "code.exe"], ["IDE", "windowsterminal.exe", "antigravity ide.exe"], ["agy", "antigravity ide.exe", "windowsterminal.exe"]]) {
     const w = await launch(t, { exe: elsewhere });
     w.put("requests/question-s1-0000aaaa.json", { ...question, source, blocking: true });
     t.mock.timers.tick(500);
@@ -542,6 +557,7 @@ test("a failed look for agy does not bother the user, a failed connection does",
 test("Copilot is offered as well, even if the look for agy failed", async (t) => {
   const w = await launch(t, { agyFail: "坏了", copilot: "absent", prepare: remembered({ connected: "1.0.0" }) });
   assert.deepEqual(w.dialogs.map(({ message }) => message), ["要连接 WSL 里的 Copilot（VS Code）吗？"]);
+  assert.match(w.dialogs[0].detail, /已经打开的对话要新开才有提醒/);
   assert.deepEqual(w.copilot, ["status", "connect"]);
   await w.click("断开 Copilot");
   assert.deepEqual(w.copilot, ["status", "connect", "disconnect"]);
