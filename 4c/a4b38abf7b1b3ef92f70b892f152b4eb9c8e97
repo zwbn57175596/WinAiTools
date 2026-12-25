@@ -1,0 +1,19 @@
+docs/spikes.md
+  s_07cd63a9ff9dc8::t_7f13fa0c678c31 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "4ca4b38abf7b1b3ef92f70b892f152b4eb9c8e97",
+  "prompts": {},
+  "sessions": {
+    "s_07cd63a9ff9dc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_07cd63a9ff9dc8",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
