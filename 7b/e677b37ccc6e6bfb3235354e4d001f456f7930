@@ -1,0 +1,41 @@
+app/main.js
+  s_709b1938088aee::t_9cfc392fae011b 129-134,203,205,222,232
+app/src/store.js
+  s_709b1938088aee::t_b1b2e304f95fef 20,69,71,78-93,97,111,120,123,129-131,187-191,258
+CLAUDE.md
+  s_709b1938088aee::t_8271596e2b3336 31
+README.md
+  s_709b1938088aee::t_349a8d3ed301a9 16
+app/package-lock.json
+  s_709b1938088aee::t_dc75c7d0783ede 3,9
+app/package.json
+  s_709b1938088aee::t_0c4d33fb622e84 3
+app/renderer/view.js
+  s_709b1938088aee::t_da83317d1001cb 246-248,250,274-275
+app/test/main.test.js
+  s_709b1938088aee::t_a343db6a1cdb94 268-331
+app/test/store.test.js
+  s_709b1938088aee::t_b7ce57225371bc 383-416
+app/test/view.test.js
+  s_709b1938088aee::t_38e44eda514224 358-364
+docs/spikes.md
+  s_709b1938088aee::t_d8eef850f76d53 54
+docs/superpowers/specs/2026-12-24-antigravity-cli-design.md
+  s_709b1938088aee::t_21f260dbf6a43a 78,108-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "7be677b37ccc6e6bfb3235354e4d001f456f7930",
+  "prompts": {},
+  "sessions": {
+    "s_709b1938088aee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "69861699-921d-4db8-a9f1-94c601a9d4d8",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
