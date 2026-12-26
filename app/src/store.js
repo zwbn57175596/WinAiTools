@@ -5,6 +5,7 @@ const STALE_AFTER = 30 * 60_000;
 const FORGET_AFTER = 24 * 60 * 60_000;
 const ORPHAN_AFTER = 60_000;
 const LEAVE_AFTER = 30 * 60_000; // conversations in an IDE are never closed, so a finished one has to leave by itself
+const SAME_CALL = 2000; // the report of a call may arrive after the alert that it needs approval
 const LEVEL_ORDER = { need: 0, busy: 1, done: 2, stale: 3 };
 
 const projectOf = (cwd) => cwd.split("/").filter(Boolean).at(-1) ?? "未知项目";
@@ -18,6 +19,7 @@ const str = (value) => (typeof value === "string" ? value : "");
  * question card. Otherwise its own activity ("busy" or "done") decides. A card can be
  * "released": the overlay can no longer answer it, but the terminal is still waiting.
  * A reply card can be "kept": no hook waits for it, the reply is typed into the terminal.
+ * An alert with a digest is about one tool call that only the terminal can approve.
  */
 class Store {
   #sessions = new Map();
@@ -31,6 +33,7 @@ class Store {
       prompt: (s) => {
         // Also sent when a subagent reports back, so other subagents' requests must survive it.
         s.cards = s.cards.filter((card) => card.type !== "reply");
+        if (!s.alert?.agent) s.alert = null;
         this.#working(s, { text: "开始处理" }, now);
       },
       tool: (s) => this.#working(s, event, now),
@@ -46,7 +49,8 @@ class Store {
       failure: (s) => this.#alert(s, `接口报错：${str(event.text)}`, now),
       attention: (s) => {
         const hasCard = s.cards.some((card) => card.type !== "reply");
-        if (event.reason !== "permission_prompt" || !hasCard) this.#alert(s, str(event.text) || "在等你处理", now, event.reason);
+        const known = hasCard || (s.alert?.digest && !event.digest); // Claude Code's own notification says less
+        if (event.reason !== "permission_prompt" || !known) this.#alert(s, str(event.text) || "在等你处理", now, event);
       },
       stop: (s) => this.#stopped(s, event, now),
       cleared: (s) => { // an approval prompt is gone while the main session itself is idle
@@ -209,16 +213,27 @@ class Store {
   #working(s, event, now) {
     const agent = str(event.agent);
     s.cards = s.cards.filter((card) => !card.released || card.agent !== agent); // whoever asked has moved on
-    if (agent) return; // a subagent's work says nothing about what the main session waits for
-    s.alert = null;
+    const settled = s.alert?.digest && this.#settles(s.alert, event, now);
+    if (settled) s.alert = null;
+    if (agent) { // a subagent's work says nothing about what the main session waits for
+      if (settled) this.#activity(s, "busy", s.text, now);
+      return;
+    }
+    if (!s.alert?.digest) s.alert = null;
     s.finish = "";
     this.#activity(s, "busy", str(event.text) || s.text, now);
+  }
+
+  /** Whether the call that an alert is about has been dealt with. A refusal shows only in what the agent does next. */
+  #settles(alert, event, now) {
+    if (event.digest) return event.digest === alert.digest;
+    return alert.agent === str(event.agent) && now - alert.since >= SAME_CALL;
   }
 
   #stopped(s, event, now) {
     const text = str(event.text);
     s.closing = lastParagraph(text);
-    s.alert = null;
+    if (!s.alert?.agent) s.alert = null;
     s.cards = s.cards.filter((card) => card.type === "reply" || card.agent);
     s.finish = event.background ? "" : `finish-${++this.#finishCount}`;
     if (isQuestion(text)) this.#alert(s, s.closing, now);
@@ -229,8 +244,8 @@ class Store {
     }
   }
 
-  #alert(s, text, now, reason = "") {
-    s.alert = { key: `alert-${++this.#alertCount}`, text, since: now, reason };
+  #alert(s, text, now, { reason = "", digest = "", agent } = {}) {
+    s.alert = { key: `alert-${++this.#alertCount}`, text, since: now, reason, digest: str(digest), agent: digest ? str(agent) : "" };
     s.level = "done";
   }
 
