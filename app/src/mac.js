@@ -2,6 +2,7 @@ const { execFile } = require("node:child_process");
 const os = require("node:os");
 const path = require("node:path");
 const { promisify } = require("node:util");
+const { ideOf } = require("./ide");
 const { canType, type } = require("./iterm");
 const { frontmost, clickWithoutActivating, showsFullScreen } = require("./objc");
 
@@ -60,9 +61,9 @@ let askedAt = null;
 /** Whether the user is looking at where a session runs. null: not known yet, ask again soon. */
 function inFront(about) {
   const { id } = frontmost();
-  if (!about?.app) return about?.source !== "IDE" && TERMINALS.has(id);
+  if (!about?.app) return !ideOf(about) && TERMINALS.has(id);
   if (id !== about.app) return false;
-  if (about.source === "IDE" || !FRONT_TAB[id] || !isTerminalNumber(about.tty)) return true;
+  if (ideOf(about) || !FRONT_TAB[id] || !isTerminalNumber(about.tty)) return true;
   if (front.app !== id || Date.now() >= front.until) {
     if (askedAt === null) askForTab(id);
     return Date.now() - askedAt < PATIENCE ? null : true;
@@ -87,12 +88,12 @@ const deviceOf = (tty) => `/dev/ttys${String(tty).padStart(3, "0")}`;
 /** Resolves to what went wrong, for the user to read, or "". `report` takes an error or its code. */
 async function jump(about, report) {
   if (!about?.app) return "不知道这个会话在哪个程序里，请自己切换过去。";
-  const { source, app, tty, cwd } = about;
+  const { app, tty, cwd } = about;
   let problem = "";
-  if (source !== "IDE" && SELECT_TAB[app]) problem = await selectTab(app, tty, report);
+  if (!ideOf(about) && SELECT_TAB[app]) problem = await selectTab(app, tty, report);
   try {
     // An IDE shows the window that has the folder open.
-    await (source === "IDE" && cwd ? open(app, cwd) : open(app));
+    await (ideOf(about) && cwd ? open(app, cwd) : open(app));
   } catch (error) {
     report(error);
     return "没能把会话所在的程序调到前面，原因记在 overlay.log 里。";

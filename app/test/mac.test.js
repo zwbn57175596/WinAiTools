@@ -57,7 +57,7 @@ test("knows when the user looks at the program of a session", () => {
   assert.deepEqual(w.ran, []);
   w.front = ITERM;
   assert.equal(w.inFront({ app: "" }), true); // unknown, as in tmux: any terminal will do
-  assert.equal(w.inFront({ app: "", source: "IDE" }), false);
+  for (const source of ["IDE", "Copilot"]) assert.equal(w.inFront({ app: "", source }), false);
 });
 
 for (const app of [TERMINAL, ITERM]) test(`jumping selects the tab in ${app}`, async () => {
@@ -72,7 +72,8 @@ test("other programs are only brought to the front, an IDE with its folder", asy
   const w = mac();
   assert.equal(await w.go({ app: GHOSTTY }), "");
   assert.equal(await w.go({ app: IDE, source: "IDE", tty: null }), "");
-  assert.deepEqual(w.ran, [["open", "-b", GHOSTTY], ["open", "-b", IDE, "/w/proj"]]);
+  assert.equal(await w.go({ app: IDE, source: "Copilot", tty: null }), "");
+  assert.deepEqual(w.ran, [["open", "-b", GHOSTTY], ["open", "-b", IDE, "/w/proj"], ["open", "-b", IDE, "/w/proj"]]);
 });
 
 test("a tab that cannot be selected is explained, and the terminal still comes to the front", async () => {

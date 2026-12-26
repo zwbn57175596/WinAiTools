@@ -113,8 +113,13 @@ def _permission(payload: dict, box: Mailbox) -> Result:
     if tool == "ExitPlanMode":
         _post(box, payload, "attention", text="计划写好了，等你确认", reason="plan")
         return NOTHING
-    answer = _ask(box, payload, "permission", DECISION_SECONDS,
-                  tool=tool, detail=detail(tool, payload.get("tool_input")), digest=_digest(payload))
+    everything = detail(tool, payload.get("tool_input"))
+    if payload.get("permission_mode") == "auto" and "permission_suggestions" not in payload:
+        # Claude Code shows this prompt only after the hook, and shows it even if the hook allows the call.
+        what = everything if tool == "Bash" else f"{tool} {everything}"
+        _post(box, payload, "attention", text=f"到终端批准：{what}", reason="permission_prompt", digest=_digest(payload))
+        return NOTHING
+    answer = _ask(box, payload, "permission", DECISION_SECONDS, tool=tool, detail=everything, digest=_digest(payload))
     action = answer.get("action") if answer else None
     if action == "allow":
         decision = {"behavior": "allow"}

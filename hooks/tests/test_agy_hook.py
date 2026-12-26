@@ -378,12 +378,20 @@ def test_leaving_agy_ends_its_session(box, agy, tmp_path):
     assert names(tmp_path / ".local/share/winaitools/agy") == []
 
 
+def _within(pid, ancestor):
+    """Another run of these tests may have the same hook running."""
+    while pid > 1 and pid != ancestor:
+        process = processes.find(pid)
+        pid = process.parent if process else 0
+    return pid == ancestor
+
+
 def test_a_cancelled_hook_takes_its_request_back(box, agy):
     do(agy, "status", status())
     do(agy, "hook", RUN, wait=False)
     waiting(box, "permission")
     [pid] = [int(p) for p in subprocess.run(["pgrep", "-f", f"{HOOK} hook"], capture_output=True, text=True).stdout.split()
-             if processes.find(int(p)).name.lower().startswith("python")]
+             if _within(int(p), agy.pid) and processes.find(int(p)).name.lower().startswith("python")]
     os.kill(pid, signal.SIGTERM)
     while agy.stdout.readline() != "done\n":
         pass

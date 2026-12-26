@@ -9,6 +9,7 @@ import pytest
 import doctor
 import install
 import install_agy
+import install_copilot
 
 PERMISSION_HOOK = {"matcher": "*", "hooks": [{"type": "command", "command": "other-tool"}]}
 
@@ -109,6 +110,14 @@ def test_agy(user, app):
     assert any("agy" in text for text in found(user, "ok"))
     change(gemini / "config" / "hooks.json", other={"PreToolUse": [PERMISSION_HOOK]})
     assert any("agy" in text and "别的" in text for text in found(user, "note"))
+
+
+def test_copilot(user, app):
+    assert any("Copilot" in text and "没有装" in text for text in found(user, "note"))
+    (user.user_home / ".copilot").mkdir()
+    assert any("Copilot" in text and "没有连接" in text for text in found(user, "note"))
+    install_copilot.install(user.user_home / ".copilot", user.home, user.overlay_dir)
+    assert any("Copilot" in text for text in found(user, "ok"))
 
 
 def test_the_last_error_of_the_overlay(user, tmp_path):

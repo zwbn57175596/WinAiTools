@@ -12,6 +12,7 @@
 ## TERMINAL_RACE
 
 - **批准框**：`PermissionRequest` 钩子等待时，终端照常显示批准框，两边都能答。
+- **auto 模式下的例外**（2026-12-25，2.1.358，macOS）：像 `rm $L/$f` 这样的“危险 rm”，要等 `PermissionRequest` 钩子结束后才显示批准框，之前只有一行“running PermissionRequest hook”。钩子返回 `allow` 也没用，照样再问，而且 2 分钟后自动拒绝；返回 `deny` 有用。这时钩子的输入里没有 `permission_suggestions`。手动、`acceptEdits` 和 `bypassPermissions` 模式下没有这个问题。“询问”规则触发的批准，输入里有时也没有这个字段，但批准框照常显示、`allow` 有用。0.8.2 起钩子这时不等待，只提醒“到终端批准”；用户在日常会话里试过：批准框马上出现，批准一次就执行。没试过：安全检查多次拦下之后的批准（假模型通不过那个检查）。
 - **在终端批准**：钩子**不会**被结束，会一直等下去。所以要用 `PostToolUse` / `PostToolUseFailure` 撤卡片。
 - **在终端拒绝或按 Esc**：钩子立即收到 SIGTERM，并触发 `Interrupt` 事件；不触发 `Stop`。
 - `PermissionRequest` 的输入里没有 `tool_use_id`，`PreToolUse` 里有。两者只能靠工具名加输入内容对应。
@@ -51,6 +52,7 @@
 - 选择题只能用 `deny` 的理由把答案带给模型，终端显示成报错。真实模型会不会照做还没测。
 - `Stop` 钩子可以一直等（测过 36 秒，默认上限 30 秒要自己调大），返回 `{"decision": "continue", "reason": …}` 就继续。等待时用户在终端发的消息会排队，状态里出现 `pending_input_count`。
 - `Stop` 时主会话停了但子代理还在跑，`fullyIdle` 是假。这时不能等，否则子代理的汇报会被挡住。
+- 1.6.4 上对比过：`Stop` 钩子不返回，终端就一直显示 `Generating...` 和 `esc to cancel`，状态不是 `idle`，新消息约 3 秒后才开始处理；钩子一返回就回到空闲，新消息约 1 秒。
 - 按 Esc、或在批准框选"否"：**没有 `Stop`**，等待中的钩子被直接杀掉（不是 SIGTERM，来不及删请求文件），状态变回 `idle`。所以由状态脚本来判断"已中断"并撤掉请求。
 - 没有结束事件。`/clear` 会在同一个进程里换会话编号。
 - `statusLine` 命令只在交互界面运行，每次状态变化都会跑，最多 0.3 秒一次。设 `stack_with_default: true` 并且什么都不输出，自带的状态栏不变。
@@ -66,6 +68,20 @@
 - `Stop` 钩子等待时，用户在 IDE 里发的消息会一直排队到钩子结束，两个数据库里都看不出来。所以不能在浮窗里回复 IDE。
 - 没找到能可靠读出当前权限模式的地方，所以不在浮窗里批准。
 - 窗口标题形如 `crypto-quant-trading [WSL: ubuntu-24.04] - Antigravity IDE - 文件名`，程序是 `Antigravity IDE.exe`。
+
+## VS Code 里的 Copilot（2026-12-25，VS Code 1.151.1，Copilot 运行时 1.0.125，macOS，隔离环境加假模型）
+
+- VS Code 启动 `copilot-runtime --headless`，读 `~/.copilot/hooks/*.json`，不读 `~/.claude/settings.json`。`COPILOT_HOME` 和 `__CFBundleIdentifier` 钩子都能拿到。不登录也能连本机的假模型：用 VS Code 自带的 SDK，`github.capi.enabled` 设成 false，再给一个 `openai` 类型的 provider。
+- 事件名用大写开头（`UserPromptSubmit`、`Stop`）时，字段是下划线格式，和 Claude Code 差不多。子代理的事件多一个 `agent_id`。
+- 每个操作都会触发 `PermissionRequest` 钩子和 `permission_prompt` 通知，VS Code 自动放行的也一样，所以不能用来提醒。
+- `~/.copilot/session-state/<编号>/events.jsonl` 约 0.2 秒内写入。用户最近 12 个会话的 1363 次批准里，自动放行的都不到 0.3 秒，用户点的几乎都更久。
+- `ErrorOccurred` 钩子每次重试都触发。真正失败时才有一条 `session.error`。
+- 按停止没有 `Stop` 钩子，记录里有 `abort`。
+- `Stop` 钩子运行时，最后一句话可能还没写进记录，要等一下。
+- 后台子代理做完后，主会话自己开新一轮，会触发 `UserPromptSubmit`。
+- VS Code 经常自己重启这个运行时，也会回收空闲会话，都会触发 `SessionEnd`，原因都写 `user_exit`。
+- `PreToolUse` 钩子非 0 退出时，操作会被拒绝；超时或没有输出就照常执行。返回 `deny` 时，模型看到 `Denied by preToolUse hook: <理由>`。`matcher` 写 `ask_user`，钩子收到的 `tool_name` 却是 `AskUserQuestion`。钩子等着的时候，VS Code 还不显示这道题。
+- 每个会话在新建或恢复时读一次钩子文件，之后不再看。换了钩子，已经打开的会话还用旧的，同一个运行时里新建的会话就用新的。重新加载 VS Code 窗口不会重启运行时，旧会话照样用旧钩子（真实 VS Code 里发生过）。
 
 ## Codex 命令行（2026-12-23 和 24，0.130.0、0.179.0、0.180.0，隔离环境加假模型，Linux）
 

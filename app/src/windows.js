@@ -1,19 +1,20 @@
 const path = require("node:path");
+const { ideOf } = require("./ide");
 const { selectTab } = require("./tabs");
 const win32 = require("./win32");
 const { canType, type } = require("./wt");
 
 const TERMINAL = "windowsterminal.exe";
-const HOMES = { IDE: "antigravity ide.exe" }; // where sessions of a source run, unless in the terminal
 
 /** Whether the user is looking at the program that a session runs in. */
 function inFront(about) {
-  return win32.foregroundExe() === (HOMES[about?.source] ?? TERMINAL);
+  return win32.foregroundExe() === (ideOf(about)?.exe ?? TERMINAL);
 }
 
 /** Resolves to what went wrong, for the user to read, or "". `report` takes an error or its code. */
 async function jump(about, report) {
-  if (about?.source === "IDE") return jumpToIde(about.folder, report);
+  const ide = ideOf(about);
+  if (ide) return jumpToIde(ide, about.folder, report);
   const shown = win32.focusTerminal(); // at once; finding the tab takes a moment
   if (!shown) report("TERMINAL_NOT_IN_FRONT");
   const tty = about?.tty ?? null;
@@ -32,11 +33,11 @@ async function jump(about, report) {
   }
 }
 
-function jumpToIde(folder, report) {
-  const shown = win32.focusIde(folder);
+function jumpToIde(ide, folder, report) {
+  const shown = win32.focusIde(folder, ide.exe);
   if (shown) return "";
   report(shown === null ? "IDE_NOT_FOUND" : "IDE_NOT_IN_FRONT");
-  return shown === null ? "没有找到 Antigravity IDE 的窗口。" : "Windows 没让 IDE 显示到前面，请手动切过去。";
+  return shown === null ? `没有找到 ${ide.name} 的窗口。` : `Windows 没让 ${ide.name} 显示到前面，请手动切过去。`;
 }
 
 let remembered = 0;

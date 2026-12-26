@@ -22,7 +22,6 @@ const QUERY_LIMITED_INFORMATION = 0x1000;
 const SW_RESTORE = 9;
 const TERMINAL_CLASS = "CASCADIA_HOSTING_WINDOW_CLASS";
 const IDE_CLASS = "Chrome_WidgetWin_1"; // shared by everything built on Electron
-const IDE_EXE = "antigravity ide.exe";
 
 function ownerPid(window) {
   const pid = [0];
@@ -61,13 +60,13 @@ function bringToFront(window) {
 }
 
 /** Brings the IDE window that has this folder open to the front, or any other. null: there is none. */
-function focusIde(folder) {
+function focusIde(folder, exe) {
   const windows = [];
   for (let window = 0; (window = FindWindowExW(0, window, IDE_CLASS, null));) {
     if (!IsWindowVisible(window)) continue;
     const buffer = new Uint16Array(512);
     const title = String.fromCharCode(...buffer.subarray(0, GetWindowTextW(window, buffer, buffer.length)));
-    if (title && exeOf(window) === IDE_EXE) windows.push({ window, title });
+    if (title && exeOf(window) === exe) windows.push({ window, title });
   }
   const window = pick(windows, folder);
   return window ? bringToFront(window) : null;

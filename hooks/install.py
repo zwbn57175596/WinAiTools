@@ -1,6 +1,6 @@
-"""Add or remove the overlay's hooks in Claude Code's user settings, or in those of Antigravity's CLI or Codex.
+"""Add or remove the overlay's hooks in Claude Code's user settings, or in those of Antigravity's CLI, Codex or Copilot.
 
-Usage: python3 hooks/install.py <install|uninstall|status> [claude|agy|codex]
+Usage: python3 hooks/install.py <install|uninstall|status> [claude|agy|codex|copilot]
        python3 hooks/install.py doctor    checks every part that an alert depends on
        python3 hooks/install.py test      sends a made-up approval to the overlay
 Only touches entries whose command runs our own hook script. All agents share the installed scripts.
@@ -22,7 +22,8 @@ from typing import Mapping
 import processes
 
 SOURCE = Path(__file__).resolve().parent
-FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_ide.py", "agy_rules.py", "codex_hook.py", "processes.py")
+FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_ide.py", "agy_rules.py", "codex_hook.py",
+         "copilot_hook.py", "copilot_log.py", "processes.py")
 MARKER = "winaitools/hooks/overlay_hook.py"
 HOME = Path.home() / ".local" / "share" / "winaitools"
 
@@ -197,13 +198,18 @@ def main() -> None:
     import doctor
     import install_agy
     import install_codex
+    import install_copilot
 
     if sys.argv[1:] in (["doctor"], ["test"]):
         place = doctor.Place(Path.home(), HOME, overlay_dir(), os.environ)
         sys.exit(doctor.report(place) if sys.argv[1] == "doctor" else doctor.try_out(place))
     action, agent = (sys.argv[1:] + ["claude"])[:2] if len(sys.argv) in (2, 3) else ("", "")
-    agents = {"claude": (sys.modules[__name__], settings_files(Path.home(), os.environ)), "agy": (install_agy, [install_agy.GEMINI]),
-              "codex": (install_codex, [install_codex.CODEX])}
+    agents = {
+        "claude": (sys.modules[__name__], settings_files(Path.home(), os.environ)),
+        "agy": (install_agy, [install_agy.GEMINI]),
+        "codex": (install_codex, [install_codex.CODEX]),
+        "copilot": (install_copilot, [install_copilot.COPILOT]),
+    }
     if agent not in agents or action not in ("install", "uninstall", "status"):
         sys.exit(__doc__)
     ours, places = agents[agent]

@@ -1,10 +1,11 @@
+const { ideOf } = require("./ide");
 const { isQuestion, lastParagraph } = require("./question");
 
 const STALE_AFTER = 30 * 60_000;
 const FORGET_AFTER = 24 * 60 * 60_000;
 const ORPHAN_AFTER = 60_000;
-const IDE = "IDE"; // conversations there are never closed, so a finished one has to leave by itself
-const LEAVE_AFTER = 30 * 60_000;
+const LEAVE_AFTER = 30 * 60_000; // conversations in an IDE are never closed, so a finished one has to leave by itself
+const SAME_CALL = 2000; // the report of a call may arrive after the alert that it needs approval
 const LEVEL_ORDER = { need: 0, busy: 1, done: 2, stale: 3 };
 
 const projectOf = (cwd) => cwd.split("/").filter(Boolean).at(-1) ?? "未知项目";
@@ -17,6 +18,8 @@ const str = (value) => (typeof value === "string" ? value : "");
  * A session is waiting ("need") while it has an alert or an undismissed permission or
  * question card. Otherwise its own activity ("busy" or "done") decides. A card can be
  * "released": the overlay can no longer answer it, but the terminal is still waiting.
+ * A reply card can be "kept": no hook waits for it, the reply is typed into the terminal.
+ * An alert with a digest is about one tool call that only the terminal can approve.
  */
 class Store {
   #sessions = new Map();
@@ -30,6 +33,7 @@ class Store {
       prompt: (s) => {
         // Also sent when a subagent reports back, so other subagents' requests must survive it.
         s.cards = s.cards.filter((card) => card.type !== "reply");
+        if (!s.alert?.agent) s.alert = null;
         this.#working(s, { text: "开始处理" }, now);
       },
       tool: (s) => this.#working(s, event, now),
@@ -45,7 +49,8 @@ class Store {
       failure: (s) => this.#alert(s, `接口报错：${str(event.text)}`, now),
       attention: (s) => {
         const hasCard = s.cards.some((card) => card.type !== "reply");
-        if (event.reason !== "permission_prompt" || !hasCard) this.#alert(s, str(event.text) || "在等你处理", now, event.reason);
+        const known = hasCard || (s.alert?.digest && !event.digest); // Claude Code's own notification says less
+        if (event.reason !== "permission_prompt" || !known) this.#alert(s, str(event.text) || "在等你处理", now, event);
       },
       stop: (s) => this.#stopped(s, event, now),
       cleared: (s) => { // an approval prompt is gone while the main session itself is idle
@@ -65,18 +70,35 @@ class Store {
     if (s.cards.some((card) => card.id === request.id)) return;
     if (s.alert?.reason === "permission_prompt") s.alert = null;
     if (request.type !== "reply" && !request.agent) s.level = "busy"; // it is in the middle of a tool call
+    if (request.type === "reply") s.cards = s.cards.filter((card) => !card.kept);
     s.cards.push({
-      id: request.id, type: request.type, since: now, dismissed: false, released: false,
+      id: request.id, type: request.type, since: now, dismissed: false, released: false, kept: false,
       digest: request.digest, agent: str(request.agent),
       tool: str(request.tool), detail: str(request.detail),
       questions: Array.isArray(request.questions) ? request.questions : [],
     });
   }
 
+  /** The reply box stays when its hook ends. It goes when the session goes on, which every agent reports. */
+  keep(id) {
+    const { card } = this.#find(id);
+    if (card) card.kept = true;
+  }
+
+  keeps(id) {
+    return Boolean(this.#find(id).card?.kept);
+  }
+
+  /** The session that a reply box belongs to, or undefined if it is gone. */
+  replyTo(id) {
+    const { s, card } = this.#find(id);
+    return card?.type === "reply" ? s.id : undefined;
+  }
+
   /** The hook stopped waiting without an answer from the overlay. */
   dropRequest(id, now) {
     const { s, card } = this.#find(id);
-    if (!card) return;
+    if (!card || card.kept) return;
     if (card.type !== "reply") {
       card.released = true;
       return;
@@ -90,7 +112,7 @@ class Store {
     const { s, card } = this.#find(id);
     if (!card) return;
     if (action === "release") {
-      card.released = true;
+      card.released = !card.kept;
       return;
     }
     s.cards = s.cards.filter((other) => other !== card);
@@ -99,14 +121,18 @@ class Store {
     this.#activity(s, "busy", card.type === "reply" ? "收到你的回复" : s.text, now);
   }
 
+  /** Returns the ids of the hooks to let go of: the user is not going to answer here. */
   dismiss(session, now) {
     const s = this.#sessions.get(session);
-    if (!s) return;
+    if (!s) return [];
     const text = this.#need(s)?.text ?? s.text;
     s.seen = now;
     s.alert = null;
     for (const card of s.cards) card.dismissed = true;
     this.#activity(s, "done", text, now);
+    const holding = s.cards.filter((card) => this.#holds(s, card));
+    for (const card of holding) card.released = true;
+    return holding.map((card) => card.id);
   }
 
   /**
@@ -126,7 +152,7 @@ class Store {
   view(now) {
     for (const s of this.#sessions.values()) {
       const orphaned = s.orphanSince !== null && s.level !== "busy" && now - s.orphanSince >= ORPHAN_AFTER;
-      const left = s.source === IDE && s.level === "done" && !this.#need(s) && now - s.seen >= LEAVE_AFTER;
+      const left = ideOf(s) && s.level === "done" && !this.#need(s) && now - s.seen >= LEAVE_AFTER;
       if (orphaned || left || now - s.seen >= FORGET_AFTER) this.#sessions.delete(s.id);
     }
     const inOrder = [...this.#sessions.values()].map((s) => this.#row(s, now));
@@ -162,6 +188,14 @@ class Store {
     return s;
   }
 
+  /**
+   * Whether a session is held up until its hook is let go of, although the user will not answer here.
+   * Claude Code's reply hook waits in the background. VS Code shows a question of Copilot only after the hook.
+   */
+  #holds(s, card) {
+    return !card.kept && !card.released && { agy: "reply", Copilot: "question" }[s.source] === card.type;
+  }
+
   #find(id) {
     for (const s of this.#sessions.values()) {
       const card = s.cards.find((other) => other.id === id);
@@ -179,16 +213,27 @@ class Store {
   #working(s, event, now) {
     const agent = str(event.agent);
     s.cards = s.cards.filter((card) => !card.released || card.agent !== agent); // whoever asked has moved on
-    if (agent) return; // a subagent's work says nothing about what the main session waits for
-    s.alert = null;
+    const settled = s.alert?.digest && this.#settles(s.alert, event, now);
+    if (settled) s.alert = null;
+    if (agent) { // a subagent's work says nothing about what the main session waits for
+      if (settled) this.#activity(s, "busy", s.text, now);
+      return;
+    }
+    if (!s.alert?.digest) s.alert = null;
     s.finish = "";
     this.#activity(s, "busy", str(event.text) || s.text, now);
+  }
+
+  /** Whether the call that an alert is about has been dealt with. A refusal shows only in what the agent does next. */
+  #settles(alert, event, now) {
+    if (event.digest) return event.digest === alert.digest;
+    return alert.agent === str(event.agent) && now - alert.since >= SAME_CALL;
   }
 
   #stopped(s, event, now) {
     const text = str(event.text);
     s.closing = lastParagraph(text);
-    s.alert = null;
+    if (!s.alert?.agent) s.alert = null;
     s.cards = s.cards.filter((card) => card.type === "reply" || card.agent);
     s.finish = event.background ? "" : `finish-${++this.#finishCount}`;
     if (isQuestion(text)) this.#alert(s, s.closing, now);
@@ -199,8 +244,8 @@ class Store {
     }
   }
 
-  #alert(s, text, now, reason = "") {
-    s.alert = { key: `alert-${++this.#alertCount}`, text, since: now, reason };
+  #alert(s, text, now, { reason = "", digest = "", agent } = {}) {
+    s.alert = { key: `alert-${++this.#alertCount}`, text, since: now, reason, digest: str(digest), agent: digest ? str(agent) : "" };
     s.level = "done";
   }
 
@@ -228,7 +273,7 @@ class Store {
       ?? (s.level === "busy" ? undefined : usable[0]);
     if (!card) return null;
     const { type, id, tool, detail, questions } = card;
-    return { type, id, tool, detail, questions, text: type === "reply" ? s.alert?.text ?? s.closing : "" };
+    return { type, id, tool, detail, questions, holds: this.#holds(s, card), text: type === "reply" ? s.alert?.text ?? s.closing : "" };
   }
 
   #label(s, project) {

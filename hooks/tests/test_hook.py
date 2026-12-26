@@ -82,6 +82,25 @@ def test_permission_anything_else_is_not_a_decision(box, app, action):
     assert run("permission", PERM, box) == NOTHING
 
 
+def test_an_approval_that_only_the_terminal_can_give_does_not_wait(box, app):
+    """In auto mode Claude Code shows its prompt only after such a hook, and asks again even if the hook allows it."""
+    began = time.monotonic()
+    call = {**PERM, "permission_mode": "auto", "agent_id": "a1"}
+    assert run("permission", call, box) == NOTHING
+    assert time.monotonic() - began < 1 and names(box.requests) == []
+    [event] = events(box.root)
+    assert (event["kind"], event["reason"], event["agent"]) == ("attention", "permission_prompt", "a1")
+    assert event["text"] == "到终端批准：" + PERM["tool_input"]["command"]
+    run("event", {**call, "hook_event_name": "PostToolUse"}, box)
+    assert events(box.root)[1]["digest"] == event["digest"]
+
+
+@pytest.mark.parametrize("fields", [{"permission_mode": "auto", "permission_suggestions": []}, {"permission_mode": "default"}, {"permission_mode": "bypassPermissions"}])
+def test_other_approvals_can_be_given_in_the_overlay(box, app, fields):
+    app.answer_next(action="allow")
+    assert json.loads(run("permission", {**PERM, **fields}, box)[1])["hookSpecificOutput"]["decision"] == {"behavior": "allow"}
+
+
 def test_permission_skips_question_tool(box, app):
     assert run("permission", {**PERM, "tool_name": "AskUserQuestion"}, box) == NOTHING
     assert events(box.root) == []

@@ -235,6 +235,9 @@ AGY = "import subprocess, sys\nfor line in sys.stdin: subprocess.run(['sh', '-c'
 def test_the_whole_way_with_a_real_process(box, app, tmp_path, data):
     env = {**os.environ, "WINAITOOLS_OVERLAY_DIR": str(box.root), "HOME": str(tmp_path)}
     ide = subprocess.Popen([sys.executable, "-c", AGY, "--hub", "--hub-port=1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+    deadline = time.monotonic() + 8
+    while not is_ide(ide.pid) and time.monotonic() < deadline:
+        time.sleep(0.01)  # its command line can be read only a moment after the start
     assert is_ide(ide.pid) and not is_ide(os.getpid())
     payload = {"hookEventName": "PreInvocation", "conversationId": "m1", "rootConversationId": "m1", "invocationNum": 0, "initialNumSteps": 0,
                "workspacePaths": ["/w/proj"], "transcriptPath": str(data / "brain/m1/logs/transcript.jsonl")}

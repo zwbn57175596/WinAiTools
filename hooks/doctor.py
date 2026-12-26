@@ -14,6 +14,7 @@ import agy_rules
 import install
 import install_agy
 import install_codex
+import install_copilot
 from overlay_ipc import Mailbox
 
 PYTHON = "/usr/bin/python3"  # what the hooks run with
@@ -43,7 +44,7 @@ def report(place: Place) -> int:
 
 
 def check(place: Place) -> list[Finding]:
-    agents = [*_claude(place), *_agy(place), *_codex(place)]
+    agents = [*_claude(place), *_agy(place), *_codex(place), *_copilot(place)]
     findings = [*_overlay(place.overlay_dir), _python(), *agents]
     # Hooks that are there but outdated or switched off have been reported already.
     if all(level == "note" for level, _ in agents):
@@ -135,6 +136,10 @@ def _codex(place: Place) -> Iterator[Finding]:
     yield from findings
     if findings[0][0] == "ok" and install_codex.untrusted(codex):
         yield "bad", "Codex：钩子还没有被信任，不会有提醒。重新启动 Codex，在它的提示里选「Trust all」"
+
+
+def _copilot(place: Place) -> Iterator[Finding]:
+    yield from _connection("Copilot", lambda: install_copilot.status(place.user_home / ".copilot", place.home, place.overlay_dir))
 
 
 def _connection(name: str, status: Callable[[], str], missing: str = "没有装") -> Iterator[Finding]:

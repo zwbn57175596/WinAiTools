@@ -216,6 +216,39 @@ test("the permission notification is not counted twice, in either order", () => 
   }
 });
 
+const elsewhere = (extra = {}) => ev("attention", { text: "到终端批准：rm $X/a", reason: "permission_prompt", digest: "d1", ...extra });
+
+test("an approval that only the terminal can give stays until that call is over", () => {
+  const s = new Store();
+  s.event(elsewhere(), 0);
+  const [{ key }] = s.view(1).needs;
+  s.event(ev("tool", { text: "rm $X/a" }), 100); // the report of the same call may come later than the alert
+  s.event(ev("settled", { digest: "another" }), 5000);
+  s.event(ev("attention", { text: "Claude needs your permission", reason: "permission_prompt" }), 6000);
+  assert.deepEqual([only(s, 6001).level, only(s, 6001).text, s.view(6001).needs[0].key], ["need", "到终端批准：rm $X/a", key]);
+  s.event(ev("settled", { digest: "d1" }), 7000);
+  assert.equal(only(s, 7001).level, "busy");
+});
+
+test("an approval refused in the terminal is over when the agent goes on", () => {
+  for (const [event, level] of [[ev("tool", { text: "x" }), "busy"], [ev("prompt"), "busy"], [ev("stop", { text: "好。" }), "done"], [ev("interrupted"), "done"]]) {
+    const s = new Store();
+    s.event(elsewhere(), 0);
+    s.event(event, 3000);
+    assert.equal(only(s, 3001).level, level);
+  }
+});
+
+test("an approval for a subagent is over with the subagent's call, whatever the main session does", () => {
+  const s = new Store();
+  s.event(elsewhere({ agent: "a1" }), 0);
+  for (const kind of ["tool", "prompt", "stop"]) s.event(ev(kind, { text: "好。", background: true }), 3000);
+  s.event(ev("tool", { text: "x", agent: "a2" }), 3000);
+  assert.equal(only(s, 3001).level, "need");
+  s.event(ev("settled", { digest: "d1", agent: "a1" }), 4000);
+  assert.equal(only(s, 4001).level, "busy");
+});
+
 test("any event creates a session and end removes it", () => {
   const s = new Store();
   s.event(ev("tool", { text: "x" }), 0);
@@ -380,6 +413,40 @@ test("an agy session stays listed after its reply hook ends, because its end is 
   }
 });
 
+test("a kept reply box outlives its hook, until the session goes on or stops again", () => {
+  const kept = () => {
+    const s = new Store();
+    s.request({ ...reply(), source: "agy" }, 0); // the overlay may read it before the stop event
+    s.keep(reply().id);
+    s.event(agy("stop", { text: "做完了。" }), 1);
+    s.answered(reply().id, "release", 2);
+    s.dropRequest(reply().id, 3);
+    assert.equal(only(s, 4).card.id, reply().id);
+    assert.deepEqual([s.keeps(reply().id), s.replyTo(reply().id)], [true, "s1"]);
+    return s;
+  };
+  for (const kind of ["prompt", "interrupted"]) {
+    const s = kept();
+    s.event(agy(kind), 5);
+    assert.deepEqual([only(s, 6).card, s.keeps(reply().id), s.replyTo(reply().id)], [null, false, undefined], kind);
+  }
+  const s = kept();
+  s.request({ ...reply(), id: "reply-s1-2", source: "agy" }, 5);
+  assert.equal(only(s, 6).card.id, "reply-s1-2");
+  assert.equal(s.replyTo(reply().id), undefined);
+});
+
+test("dismissing names the reply hooks that hold up their session, and never a decision", () => {
+  const s = new Store();
+  s.event(agy("stop", { text: "要提交吗？" }), 0);
+  s.request({ ...reply(), source: "agy" }, 1);
+  s.request(perm("permission-s1-9", { source: "agy", agent: "sub" }), 1);
+  assert.deepEqual(s.dismiss("s1", 2), [reply().id]);
+  assert.equal(only(s, 3).card.id, "permission-s1-9");
+  assert.deepEqual(s.dismiss("s1", 4), []);
+  assert.deepEqual(s.dismiss("nobody", 4), []);
+});
+
 const ide = (kind, extra = {}) => ev(kind, { source: "IDE", tty: null, ...extra });
 
 test("an IDE conversation that is done leaves after 30 quiet minutes, one that needs the user or works does not", () => {
@@ -396,6 +463,20 @@ test("an IDE conversation that is done leaves after 30 quiet minutes, one that n
   assert.deepEqual(listed(70 * MIN), ["terminal", "works"]);
   s.event(ide("prompt", { session: "done" }), 80 * MIN);
   assert.deepEqual(listed(80 * MIN), ["done", "terminal", "works"]);
+});
+
+test("dismissing a question names the hook only where that brings the question back", () => {
+  const ask = (source) => ({ v: 1, id: `question-${source}`, type: "question", session: source, cwd: "/w/p", source, blocking: true, questions: [] });
+  const s = new Store();
+  for (const source of ["Copilot", "agy", "IDE"]) s.request(ask(source), 0);
+  assert.deepEqual(["Copilot", "agy", "IDE"].map((session) => s.dismiss(session, 1)), [["question-Copilot"], [], []]);
+});
+
+test("a Copilot session leaves like one of the IDE", () => {
+  const s = new Store();
+  s.event(ide("stop", { source: "Copilot", text: "做完了。" }), 0);
+  assert.equal(s.view(30 * MIN - 1).rows.length, 1);
+  assert.equal(s.view(30 * MIN).rows.length, 0);
 });
 
 test("where a session runs is known, also for its alerts", () => {

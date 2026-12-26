@@ -35,13 +35,21 @@ const claude = {
 const antigravity = {
   name: "Antigravity", asked: "agyAsked", connected: "agyConnected", connection: new Connection(HOOKS, undefined, "agy"),
   question: `要连接 ${desktop.where}Antigravity（agy）吗？`, file: "~/.gemini 里加上浮窗的钩子和一个不显示内容的状态栏命令",
+  checked: "agyChecked",
 };
 const codex = {
   name: "Codex", asked: "codexAsked", connected: "codexConnected", connection: new Connection(HOOKS, undefined, "codex"),
   question: `要连接 ${desktop.where}Codex 吗？`, file: "~/.codex/hooks.json 里加上浮窗的钩子",
   then: "还差一步：重新启动 Codex，它会说有新的钩子要检查，请选「Trust all」。在那之前，Codex 不会有任何提醒。",
+  checked: "codexChecked",
 };
-const agents = [claude, antigravity, codex];
+const copilot = {
+  name: "Copilot", asked: "copilotAsked", connected: "copilotConnected", connection: new Connection(HOOKS, undefined, "copilot"),
+  question: `要连接 ${desktop.where}Copilot（VS Code）吗？`, file: "~/.copilot/hooks 里加一个浮窗自己的钩子文件",
+  note: "已经打开的对话要新开才有提醒，或者完全退出 VS Code 再打开。",
+  checked: "copilotChecked",
+};
+const agents = [claude, antigravity, codex, copilot];
 let mailbox = null;
 let window = null;
 let shownAt = ""; // the display and the height there
@@ -50,7 +58,8 @@ let interactive = false;
 let typing = false;
 let tray = null;
 let muted = false;
-// { asked, connected: the version whose hooks are installed, the same for agy and codex, agyChecked and codexChecked: the version that found none, autoHide, finishSound: false if switched off }
+// { asked, connected: the version whose hooks are installed, the same for the other agents, agyChecked, codexChecked and
+// copilotChecked: the version that did not find them, autoHide, finishSound: false if switched off }
 let settings = {};
 let sent = "";
 let awake = 0; // like a clock, but stands still while the computer sleeps
@@ -60,7 +69,6 @@ let healthy = true; // whether the last tick got all the way to the window
 const toRelease = new Set(); // requests that belong in the terminal
 const arrived = new Map(); // questions, until it is known whether the user was right there → where the session runs
 const blocking = new Map(); // requests that cannot be seen where they came from until we let go of them → where the session runs
-const replies = new Map(); // requests for a reply → their session
 const typed = new Set(); // replies on their way into a terminal
 const logged = new Map(); // error → when it was last written
 
@@ -133,14 +141,18 @@ function onRequest(request) {
   const about = store.about(request.session);
   if (request.type === "question") arrived.set(request.id, about);
   if (request.blocking) blocking.set(request.id, about);
-  if (request.type === "reply") replies.set(request.id, request.session);
+  // While agy's Stop hook waits, agy looks busy and holds back what the user types. A reply that we can type into the
+  // terminal does not need the hook. Claude Code's hook waits in the background and bothers nobody.
+  if (request.type === "reply" && request.source === "agy" && desktop.canType(about)) {
+    store.keep(request.id);
+    toRelease.add(request.id);
+  }
 }
 
 function onDrop(id) {
   arrived.delete(id);
   toRelease.delete(id);
   blocking.delete(id);
-  replies.delete(id);
   store.dropRequest(id, Date.now());
 }
 
@@ -203,9 +215,9 @@ function update(now = Date.now()) {
 
 const report = (error) => log(typeof error === "string" ? failure(error) : error);
 
-/** The hook that waits for a reply ends by itself, as when the user types in the terminal. */
+/** A hook that still waits for the reply ends by itself, as when the user types in the terminal. */
 async function typeReply(id, about, text) {
-  if (!mailbox.waits(id)) return false;
+  if (!store.keeps(id) && !mailbox.waits(id)) return false;
   if (typed.has(id)) return "正在发送，请稍等。";
   typed.add(id);
   try {
@@ -222,7 +234,7 @@ async function typeReply(id, about, text) {
 const handlers = {
   /** true: done, false: nobody waits for it any more, or the reason why it did not work, for the user to read. */
   answer(id, action, extra) {
-    const about = action === "reply" ? store.about(replies.get(id)) : null;
+    const about = action === "reply" ? store.about(store.replyTo(id)) : null;
     if (about && desktop.canType(about)) return typeReply(id, about, String(extra?.text ?? ""));
     if (!ACTIONS.has(action) || !mailbox.answer(id, action, extra)) return false;
     arrived.delete(id);
@@ -232,7 +244,7 @@ const handlers = {
     return true;
   },
   dismiss(session) {
-    store.dismiss(session, Date.now());
+    for (const id of store.dismiss(session, Date.now())) toRelease.add(id);
     update();
   },
   /** Resolves to what went wrong, for the user to read, or "". */
@@ -337,14 +349,14 @@ async function setUpConnections() {
     }
     await offer(claude, status);
   }
-  for (const [agent, checked] of [[antigravity, "agyChecked"], [codex, "codexChecked"]]) {
-    if (!(await undecided(agent)) || settings[checked] === app.getVersion()) continue;
+  for (const agent of [antigravity, codex, copilot]) {
+    if (!await undecided(agent) || settings[agent.checked] === app.getVersion()) continue;
     try {
       const status = await agent.connection.status();
-      if (status === "unavailable") remember({ [checked]: app.getVersion() });
+      if (status === "unavailable") remember({ [agent.checked]: app.getVersion() });
       else await offer(agent, status);
     } catch (error) {
-      log(error); // it may not even be in use
+      log(error); // no more than that: it may not even be in use
     }
   }
 }
@@ -363,7 +375,7 @@ async function offer(agent, status) {
   }
   const { response } = await dialog.showMessageBox({
     type: "question", title: "会话浮窗", message: agent.question,
-    detail: `会在 ${agent.file}，改动前先备份，你原有的设置不变。随时可以在托盘图标的菜单里断开。`,
+    detail: `会在 ${agent.file}，改动前先备份，你原有的设置不变。随时可以在托盘图标的菜单里断开。${agent.note ?? ""}`,
     buttons: ["连接", "以后再说"], defaultId: 0, cancelId: 1,
   });
   if (response === 0) await connect(agent);
