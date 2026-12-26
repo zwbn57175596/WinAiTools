@@ -1,10 +1,10 @@
+const { ideOf } = require("./ide");
 const { isQuestion, lastParagraph } = require("./question");
 
 const STALE_AFTER = 30 * 60_000;
 const FORGET_AFTER = 24 * 60 * 60_000;
 const ORPHAN_AFTER = 60_000;
-const IDE = "IDE"; // conversations there are never closed, so a finished one has to leave by itself
-const LEAVE_AFTER = 30 * 60_000;
+const LEAVE_AFTER = 30 * 60_000; // conversations in an IDE are never closed, so a finished one has to leave by itself
 const LEVEL_ORDER = { need: 0, busy: 1, done: 2, stale: 3 };
 
 const projectOf = (cwd) => cwd.split("/").filter(Boolean).at(-1) ?? "未知项目";
@@ -117,7 +117,7 @@ class Store {
     this.#activity(s, "busy", card.type === "reply" ? "收到你的回复" : s.text, now);
   }
 
-  /** Returns the ids of the reply hooks to let go of: the user is not going to answer here. */
+  /** Returns the ids of the hooks to let go of: the user is not going to answer here. */
   dismiss(session, now) {
     const s = this.#sessions.get(session);
     if (!s) return [];
@@ -148,7 +148,7 @@ class Store {
   view(now) {
     for (const s of this.#sessions.values()) {
       const orphaned = s.orphanSince !== null && s.level !== "busy" && now - s.orphanSince >= ORPHAN_AFTER;
-      const left = s.source === IDE && s.level === "done" && !this.#need(s) && now - s.seen >= LEAVE_AFTER;
+      const left = ideOf(s) && s.level === "done" && !this.#need(s) && now - s.seen >= LEAVE_AFTER;
       if (orphaned || left || now - s.seen >= FORGET_AFTER) this.#sessions.delete(s.id);
     }
     const inOrder = [...this.#sessions.values()].map((s) => this.#row(s, now));
@@ -184,9 +184,12 @@ class Store {
     return s;
   }
 
-  /** Whether a session is held up until the user replies. Claude Code's hook waits in the background. */
+  /**
+   * Whether a session is held up until its hook is let go of, although the user will not answer here.
+   * Claude Code's reply hook waits in the background. VS Code shows a question of Copilot only after the hook.
+   */
   #holds(s, card) {
-    return card.type === "reply" && s.source === "agy" && !card.kept && !card.released;
+    return !card.kept && !card.released && { agy: "reply", Copilot: "question" }[s.source] === card.type;
   }
 
   #find(id) {

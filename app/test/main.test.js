@@ -11,7 +11,7 @@ const MAIN = path.join(__dirname, "../main.js");
 const DISPLAYS = [{ id: 1, bounds: { x: 0, y: 0, width: 1536 }, workArea: { x: 0, y: 38, width: 1536 } },
   { id: 2, bounds: { x: -2000, y: 0, width: 2000 }, workArea: { x: -2000, y: 30, width: 2000 } }];
 
-async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail, agy = "unavailable", agyFail, platform = "win32" } = {}) {
+async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail, agy = "unavailable", copilot = "unavailable", agyFail, platform = "win32" } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "main-"));
   t.mock.method(os, "homedir", () => home); // never the real one: the overlay may be in use on this computer
   const root = path.join(home, ...(platform === "darwin" ? ["Library", "Application Support"] : []), "WinAiTools", "overlay");
@@ -19,18 +19,17 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   prepare?.(root);
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
 
-  const world = { root, home, focused: [], ideFocused: [], focusable: true, ide: true, tabs: [], tabWindow: 0, front: 50, windows: [], switches: {}, quits: 0, exe, wsl: [], agy: [], dialogs: [], login: [], menu: null };
+  const world = { root, home, focused: [], ideFocused: [], focusable: true, ide: true, tabs: [], tabWindow: 0, front: 50, windows: [], switches: {}, quits: 0, exe, wsl: [], agy: [], copilot: [], dialogs: [], login: [], menu: null };
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   class Connection {
     #agent;
     constructor(_folder, _exec, agent = "claude") { this.#agent = agent; }
     async #run(action, result) {
-      const isAgy = this.#agent === "agy";
-      (isAgy ? world.agy : world.wsl).push(action);
-      if (fail || (isAgy && agyFail)) throw new Error(fail ?? agyFail);
+      world[this.#agent === "claude" ? "wsl" : this.#agent].push(action);
+      if (fail || (this.#agent === "agy" && agyFail)) throw new Error(fail ?? agyFail);
       return result;
     }
-    status() { return this.#run("status", this.#agent === "agy" ? agy : hooks); }
+    status() { return this.#run("status", { claude: hooks, agy, copilot }[this.#agent]); }
     connect() { return this.#run("connect"); }
     disconnect() { return this.#run("disconnect"); }
   }
@@ -61,7 +60,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
     screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => DISPLAYS[0], getCursorScreenPoint: () => world.mouse ?? { x: 10, y: 10 },
       getDisplayNearestPoint: ({ x }) => DISPLAYS[x < 0 ? 1 : 0] }) };
   const win32 = { foregroundExe: () => world.exe, foreground: () => world.front, isOurs: (window) => window === 1, focus: (window) => { world.front = window; }, focusTerminal: (window) => { world.focused.push(window ?? "any"); return world.focusable; },
-    focusIde: (folder) => { world.ideFocused.push(folder); return world.ide; } };
+    focusIde: (folder, exe) => { world.ideFocused.push(folder); world.ideExe = exe; return world.ide; } };
   const iterm = { canType: (about) => Boolean(world.typed) && about?.app === "iterm", type: async (about, text, report) => { world.typed.push([about.tty, text]); await world.typing; if (world.typeError) report(world.typeError); return world.typeProblem ?? ""; } };
   const tabs = { selectTab: async (tty) => {
     world.tabs.push(tty);
@@ -420,7 +419,7 @@ test("jumping to an IDE conversation shows the window of its project, not the te
   w.put("events/1.json", { kind: "start", ...IDE });
   t.mock.timers.tick(250);
   assert.equal(await w.ipc.jump("s1"), "");
-  assert.deepEqual([w.ideFocused, w.focused, w.tabs], [["p"], [], []]);
+  assert.deepEqual([w.ideFocused, w.ideExe, w.focused, w.tabs], [["p"], "antigravity ide.exe", [], []]);
   w.ide = false;
   assert.match(await w.ipc.jump("s1"), /前面/);
   w.ide = null;
@@ -428,8 +427,34 @@ test("jumping to an IDE conversation shows the window of its project, not the te
   assert.match(fs.readFileSync(path.join(w.home, "WinAiTools", "overlay.log"), "utf8"), /IDE_NOT_IN_FRONT[^]*IDE_NOT_FOUND/);
 });
 
+test("a Copilot session is in VS Code", async (t) => {
+  const w = await launch(t, { exe: "code.exe" });
+  w.put("events/1.json", { kind: "attention", ...IDE, source: "Copilot", text: "等你批准", reason: "permission_prompt" });
+  t.mock.timers.tick(500);
+  assert.equal(w.windows[0].sent.filter(([name]) => name === "chime").length, 0); // the user is right there
+  assert.equal(await w.ipc.jump("s1"), "");
+  assert.deepEqual([w.ideFocused, w.ideExe], [["p"], "code.exe"]);
+  w.ide = null;
+  assert.match(await w.ipc.jump("s1"), /没有找到 VS Code/);
+});
+
+test("dismissing a question of Copilot lets VS Code ask it, and it is over when it is answered there", async (t) => {
+  const w = await launch(t);
+  w.put("requests/question-s1-0000aaaa.json", { ...question, source: "Copilot", blocking: true });
+  t.mock.timers.tick(500);
+  await w.ipc.dismiss("s1");
+  t.mock.timers.tick(250);
+  assert.deepEqual(answered(w), ["release"]);
+  w.put("events/1.json", { kind: "attention", session: "s1", cwd: "/w/p", source: "Copilot", text: "?", reason: "permission_prompt" });
+  t.mock.timers.tick(500);
+  assert.notEqual(w.windows[0].sent.findLast(([name]) => name === "view")[1].rows[0].level, "need"); // the watcher sees it waiting in VS Code; the user knows
+  w.put("events/2.json", { kind: "tool", session: "s1", cwd: "/w/p", source: "Copilot", text: "" });
+  t.mock.timers.tick(500);
+  assert.equal(w.windows[0].sent.findLast(([name]) => name === "view")[1].rows[0].level, "busy");
+});
+
 test("a question goes back to the program it came from, and only to that one", async (t) => {
-  for (const [source, elsewhere, home] of [["IDE", "windowsterminal.exe", "antigravity ide.exe"], ["agy", "antigravity ide.exe", "windowsterminal.exe"]]) {
+  for (const [source, elsewhere, home] of [["Copilot", "windowsterminal.exe", "code.exe"], ["IDE", "windowsterminal.exe", "antigravity ide.exe"], ["agy", "antigravity ide.exe", "windowsterminal.exe"]]) {
     const w = await launch(t, { exe: elsewhere });
     w.put("requests/question-s1-0000aaaa.json", { ...question, source, blocking: true });
     t.mock.timers.tick(500);
@@ -480,9 +505,9 @@ test("hooks that are already there are adopted without asking", async (t) => {
 });
 
 test("an ordinary start leaves WSL alone", async (t) => {
-  for (const settings of [{ connected: "1.0.0", agyChecked: "1.0.0" }, { connected: "1.0.0", agyAsked: true }, { connected: "1.0.0", agyConnected: "1.0.0" }]) {
-    const w = await launch(t, { agy: "absent", prepare: remembered(settings) });
-    assert.deepEqual([w.wsl, w.agy, w.dialogs.length], [[], [], 0]);
+  for (const settings of [{ agyChecked: "1.0.0", copilotChecked: "1.0.0" }, { agyAsked: true, copilotAsked: true }, { agyConnected: "1.0.0", copilotConnected: "1.0.0" }]) {
+    const w = await launch(t, { agy: "absent", copilot: "absent", prepare: remembered({ connected: "1.0.0", ...settings }) });
+    assert.deepEqual([w.wsl, w.agy, w.copilot, w.dialogs.length], [[], [], [], 0]);
     t.mock.timers.reset();
   }
 });
@@ -527,6 +552,15 @@ test("a failed look for agy does not bother the user, a failed connection does",
   await w.click("连接 Antigravity");
   assert.equal(w.dialogs[0].message, "没有连接上 Antigravity");
   assert.match(w.dialogs[0].detail, /都已经有你自己的命令/);
+});
+
+test("Copilot is offered as well, even if the look for agy failed", async (t) => {
+  const w = await launch(t, { agyFail: "坏了", copilot: "absent", prepare: remembered({ connected: "1.0.0" }) });
+  assert.deepEqual(w.dialogs.map(({ message }) => message), ["要连接 WSL 里的 Copilot（VS Code）吗？"]);
+  assert.match(w.dialogs[0].detail, /已经打开的对话要新开才有提醒/);
+  assert.deepEqual(w.copilot, ["status", "connect"]);
+  await w.click("断开 Copilot");
+  assert.deepEqual(w.copilot, ["status", "connect", "disconnect"]);
 });
 
 test("a new version refreshes the hooks without asking", async (t) => {

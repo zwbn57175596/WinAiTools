@@ -14,6 +14,10 @@ test("picks the window whose title names the folder", () => {
   assert.equal(pick(windows, "notes"), 3);
 });
 
+test("VS Code puts the file first", () => {
+  assert.equal(pick(titled("main.py - proj-two - Visual Studio Code", "main.py - proj [WSL: ubuntu-24.04] - Visual Studio Code"), "proj"), 2);
+});
+
 test("any window is better than none", () => {
   const windows = titled("other [WSL: ubuntu-24.04] - Antigravity IDE");
   assert.equal(pick(windows, "proj"), 1);

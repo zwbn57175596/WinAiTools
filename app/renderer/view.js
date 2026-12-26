@@ -261,7 +261,7 @@ function action(label, onclick, className = "") {
 
 /** What a session runs in, as part of a button's label. */
 function home(source) {
-  return source === "IDE" ? " IDE " : "终端";
+  return { IDE: " IDE ", Copilot: " VS Code " }[source] ?? "终端";
 }
 
 function handBack(card, session, source) {

@@ -74,7 +74,7 @@ time { flex: none; font-family: var(--mono); color: var(--dim); }
 .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre.body { padding: 8px 10px; background: #05030c; border: 1px solid #17e9ff44; font: 12px/1.5 var(--mono); }
 .question + .question { margin-top: 14px; }
-.question p { margin-bottom: 6px; }
+.question p { margin-bottom: 6px; white-space: pre-line; }
 .option { display: block; width: 100%; margin-top: 6px; padding: 6px 12px; text-align: left; border: 1px solid #17e9ff66; cursor: pointer; }
 .option small { display: block; color: var(--dim); font-size: 12px; }
 .option:hover { background: #17e9ff1c; }

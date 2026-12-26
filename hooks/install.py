@@ -1,9 +1,9 @@
-"""Add or remove the overlay's hooks in Claude Code's user settings, or in those of Antigravity's CLI.
+"""Add or remove the overlay's hooks in Claude Code's user settings, or in those of Antigravity's CLI or Copilot.
 
-Usage: python3 hooks/install.py <install|uninstall|status> [claude|agy]
+Usage: python3 hooks/install.py <install|uninstall|status> [claude|agy|copilot]
        python3 hooks/install.py doctor    checks every part that an alert depends on
        python3 hooks/install.py test      sends a made-up approval to the overlay
-Only touches entries whose command runs our own hook script. Both agents share the installed scripts.
+Only touches entries whose command runs our own hook script. All agents share the installed scripts.
 Claude Code keeps every account in a folder of its own (CLAUDE_CONFIG_DIR); all that are found are treated alike.
 """
 
@@ -22,7 +22,8 @@ from typing import Mapping
 import processes
 
 SOURCE = Path(__file__).resolve().parent
-FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_ide.py", "agy_rules.py", "processes.py")
+FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_ide.py", "agy_rules.py", "copilot_hook.py", "copilot_log.py",
+         "processes.py")
 MARKER = "winaitools/hooks/overlay_hook.py"
 HOME = Path.home() / ".local" / "share" / "winaitools"
 
@@ -196,12 +197,17 @@ def overlay_dir() -> Path:
 def main() -> None:
     import doctor
     import install_agy
+    import install_copilot
 
     if sys.argv[1:] in (["doctor"], ["test"]):
         place = doctor.Place(Path.home(), HOME, overlay_dir(), os.environ)
         sys.exit(doctor.report(place) if sys.argv[1] == "doctor" else doctor.try_out(place))
     action, agent = (sys.argv[1:] + ["claude"])[:2] if len(sys.argv) in (2, 3) else ("", "")
-    agents = {"claude": (sys.modules[__name__], settings_files(Path.home(), os.environ)), "agy": (install_agy, [install_agy.GEMINI])}
+    agents = {
+        "claude": (sys.modules[__name__], settings_files(Path.home(), os.environ)),
+        "agy": (install_agy, [install_agy.GEMINI]),
+        "copilot": (install_copilot, [install_copilot.COPILOT]),
+    }
     if agent not in agents or action not in ("install", "uninstall", "status"):
         sys.exit(__doc__)
     ours, places = agents[agent]
@@ -213,8 +219,7 @@ def main() -> None:
     if action == "install":
         backups = [ours.install(place, HOME, folder) for place in places]
     else:
-        [other] = [agents[name] for name in agents if name != agent]
-        shared = _in_use(*other)
+        shared = any(_in_use(*other) for name, other in agents.items() if name != agent)
         backups = [ours.uninstall(place, HOME, keep_files=shared or place != places[-1]) for place in places]
     saved = "、".join(str(backup) for backup in backups if backup)
     print(f"完成。原配置备份在 {saved}" if saved else "完成，配置没有变化。")
