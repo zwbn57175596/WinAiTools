@@ -37,10 +37,10 @@ function terminal({ box = "", program = "Ss+  claude", tabs = 1, closes = false,
   return w;
 }
 
-test("every session in a known tab can be typed into, but not the IDE's", () => {
+test("every session in a known tab can be typed into, but not the IDE's or Codex's", () => {
   assert.equal(canType(HERE), true);
   assert.equal(canType({ source: "agy", tty: 0 }), true);
-  for (const other of [null, { source: "", tty: null }, { source: "", tty: undefined }, { source: "", tty: -1 }, { source: "IDE", tty: 4 }]) assert.equal(canType(other), false);
+  for (const other of [null, { source: "", tty: null }, { source: "", tty: undefined }, { source: "", tty: -1 }, { source: "IDE", tty: 4 }, { source: "Codex", tty: 4 }]) assert.equal(canType(other), false);
 });
 
 test("a reply goes to the marked tab, and the helper is let go", async () => {

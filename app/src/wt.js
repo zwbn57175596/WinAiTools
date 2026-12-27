@@ -4,7 +4,7 @@ const { execFile, fork } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const { promisify } = require("node:util");
-const { typeInto, agentInFront, NOT_IN_FRONT } = require("./typing");
+const { typeInto, agentInFront, isKnown, NOT_IN_FRONT } = require("./typing");
 
 const HELPER = path.join(__dirname, "console-child.js");
 const TIMEOUT = 15_000;
@@ -17,7 +17,7 @@ const failure = (code) => Object.assign(new Error(), { code });
 
 // Hooks report a terminal's number only if it belongs to a tab of Windows Terminal.
 function canType(about) {
-  return Boolean(about) && about.source !== "IDE" && Number.isInteger(about.tty) && about.tty >= 0;
+  return Boolean(about) && isKnown(about) && Number.isInteger(about.tty) && about.tty >= 0;
 }
 
 /** Resolves to why the reply was not sent, for the user to read, or "". `report` takes an error. */

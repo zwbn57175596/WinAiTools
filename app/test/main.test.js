@@ -11,7 +11,7 @@ const MAIN = path.join(__dirname, "../main.js");
 const DISPLAYS = [{ id: 1, bounds: { x: 0, y: 0, width: 1536 }, workArea: { x: 0, y: 38, width: 1536 } },
   { id: 2, bounds: { x: -2000, y: 0, width: 2000 }, workArea: { x: -2000, y: 30, width: 2000 } }];
 
-async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail, agy = "unavailable", copilot = "unavailable", agyFail, platform = "win32" } = {}) {
+async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, hooks = "connected", version = "1.0.0", choose = 0, fail, agy = "unavailable", codex = "unavailable", copilot = "unavailable", agyFail, platform = "win32" } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "main-"));
   t.mock.method(os, "homedir", () => home); // never the real one: the overlay may be in use on this computer
   const root = path.join(home, ...(platform === "darwin" ? ["Library", "Application Support"] : []), "WinAiTools", "overlay");
@@ -19,7 +19,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   prepare?.(root);
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
 
-  const world = { root, home, focused: [], ideFocused: [], focusable: true, ide: true, tabs: [], tabWindow: 0, front: 50, windows: [], switches: {}, quits: 0, exe, wsl: [], agy: [], copilot: [], dialogs: [], login: [], menu: null };
+  const world = { root, home, focused: [], ideFocused: [], focusable: true, ide: true, tabs: [], tabWindow: 0, front: 50, windows: [], switches: {}, quits: 0, exe, wsl: [], agy: [], codex: [], copilot: [], dialogs: [], login: [], menu: null };
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   class Connection {
     #agent;
@@ -29,7 +29,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
       if (fail || (this.#agent === "agy" && agyFail)) throw new Error(fail ?? agyFail);
       return result;
     }
-    status() { return this.#run("status", { claude: hooks, agy, copilot }[this.#agent]); }
+    status() { return this.#run("status", { claude: hooks, agy, codex, copilot }[this.#agent]); }
     connect() { return this.#run("connect"); }
     disconnect() { return this.#run("disconnect"); }
   }
@@ -73,7 +73,7 @@ async function launch(t, { argv = [], lock = true, exe = "game.exe", prepare, ho
   const objc = { frontmost: () => ({ id: world.exe, pid: 1 }), clickWithoutActivating() {}, showsFullScreen: () => Boolean(world.fullScreen) };
   const child = { execFile: (file, args, _options, done) => { world.asked = (world.asked ?? 0) + 1; world.reply = (stdout) => done(null, { stdout }); } };
   const listeners = process.listeners("uncaughtException"), rejections = process.listeners("unhandledRejection");
-  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/iterm") ? iterm : name.endsWith("/wt") ? { ...iterm, canType: (about) => Boolean(world.typed) && about?.tty != null } : name.endsWith("/objc") ? objc : name === "node:child_process" && platform === "darwin" ? child : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
+  Module._load = (name, ...rest) => name === "electron" ? electron : name.endsWith("/win32") ? win32 : name.endsWith("/tabs") ? tabs : name.endsWith("/iterm") ? iterm : name.endsWith("/wt") ? { ...iterm, canType: (about) => Boolean(world.typed) && about?.tty != null && about.source !== "Codex" } : name.endsWith("/objc") ? objc : name === "node:child_process" && platform === "darwin" ? child : name.endsWith("/connection") ? { Connection } : load(name, ...rest);
   process.argv = ["electron", "app", ...argv];
   process.env.LOCALAPPDATA = home;
   Object.defineProperty(process, "platform", { ...saved.platform, value: platform });
@@ -506,7 +506,7 @@ test("hooks that are already there are adopted without asking", async (t) => {
 
 test("an ordinary start leaves WSL alone", async (t) => {
   for (const settings of [{ agyChecked: "1.0.0", copilotChecked: "1.0.0" }, { agyAsked: true, copilotAsked: true }, { agyConnected: "1.0.0", copilotConnected: "1.0.0" }]) {
-    const w = await launch(t, { agy: "absent", copilot: "absent", prepare: remembered({ connected: "1.0.0", ...settings }) });
+    const w = await launch(t, { agy: "absent", copilot: "absent", prepare: remembered({ connected: "1.0.0", codexChecked: "1.0.0", ...settings }) });
     assert.deepEqual([w.wsl, w.agy, w.copilot, w.dialogs.length], [[], [], [], 0]);
     t.mock.timers.reset();
   }
@@ -544,6 +544,34 @@ test("without agy nothing is asked, and it is only looked for again after an upd
   t.mock.timers.reset();
   const updated = await launch(t, { version: "1.1.0", prepare: remembered(saved) });
   assert.deepEqual(updated.agy, ["status"]);
+});
+
+test("connecting Codex tells the user to trust the hooks, an update does not", async (t) => {
+  const w = await launch(t, { codex: "absent", prepare: remembered({ connected: "1.0.0", agyAsked: true }) });
+  assert.deepEqual([w.wsl, w.agy, w.codex], [[], [], ["status", "connect"]]);
+  assert.equal(w.dialogs[0].message, "要连接 WSL 里的 Codex 吗？");
+  assert.match(w.dialogs[1].detail, /Trust all/);
+  const saved = JSON.parse(fs.readFileSync(SETTINGS(w)));
+  t.mock.timers.reset();
+  const again = await launch(t, { version: "1.1.0", prepare: remembered(saved) });
+  assert.deepEqual([again.codex, again.dialogs.length], [["connect"], 0]);
+  await again.click("断开 Codex");
+  assert.deepEqual(again.codex, ["connect", "disconnect"]);
+});
+
+test("without Codex nothing is asked, and it is only looked for again after an update", async (t) => {
+  const w = await launch(t, { prepare: remembered({ connected: "1.0.0", agyAsked: true }) });
+  assert.deepEqual([w.codex, w.dialogs.length], [["status"], 0]);
+  const saved = JSON.parse(fs.readFileSync(SETTINGS(w)));
+  t.mock.timers.reset();
+  assert.deepEqual((await launch(t, { prepare: remembered(saved) })).codex, []);
+});
+
+test("a reply to Codex goes through its hook and counts as the user's", async (t) => {
+  const w = await waitingForReply(t, "win32", { ...waiting, source: "Codex" });
+  assert.equal(w.windows[0].sent.filter(([channel]) => channel === "view").at(-1)[1].rows[0].card.asUser, true);
+  assert.equal(await w.ipc.answer(waiting.id, "reply", { text: "可以" }), true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(w.root, "answers", `${waiting.id}.json`))).text, "可以");
 });
 
 test("a failed look for agy does not bother the user, a failed connection does", async (t) => {

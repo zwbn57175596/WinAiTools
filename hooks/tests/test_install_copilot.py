@@ -71,12 +71,14 @@ def test_uninstall_removes_only_ours(folder, home, overlay):
 @pytest.mark.parametrize("gone, left", [("copilot", "claude"), ("claude", "copilot")])
 def test_the_shared_scripts_stay_while_another_agent_needs_them(folder, home, overlay, tmp_path, monkeypatch, gone, left):
     import install_agy
+    import install_codex
 
     settings = tmp_path / ".claude/settings.json"
     monkeypatch.setattr(install, "HOME", home)
     monkeypatch.setattr(install, "overlay_dir", lambda: overlay)
     monkeypatch.setattr(install, "settings_files", lambda *_: [settings])
     monkeypatch.setattr(install_agy, "GEMINI", tmp_path / ".gemini")
+    monkeypatch.setattr(install_codex, "CODEX", tmp_path / ".codex")
     monkeypatch.setattr(copilot, "COPILOT", folder)
 
     def run(action, agent):

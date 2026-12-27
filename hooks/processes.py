@@ -34,6 +34,46 @@ def arguments(pid: int) -> list[str]:
         return []
 
 
+def program(pid: int) -> str:
+    """The path of the program on macOS, where /proc cannot tell."""
+    return _ps(pid, "comm=").strip()
+
+
+def named(name: str) -> list[int]:
+    """All running programs with this name that have a terminal."""
+    if MAC:
+        lines = _run_ps("-axo", "pid=,comm=").splitlines()
+        found = [int(pid) for pid, program in (line.split(None, 1) for line in lines if len(line.split(None, 1)) == 2)
+                 if program.strip().rsplit("/", 1)[-1] == name]
+    else:
+        found = [int(folder.name) for folder in Path("/proc").iterdir() if folder.name.isdigit()]
+    known = ((pid, find(pid)) for pid in found)
+    return [pid for pid, process in known if process and process.name == name and process.terminal is not None]
+
+
+def folder(pid: int) -> str:
+    """The working directory of a process, or "" if it cannot be told."""
+    try:
+        if not MAC:
+            return os.readlink(f"/proc/{pid}/cwd")
+        out = subprocess.run(["/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return next((line[1:] for line in out.splitlines() if line.startswith("n")), "")
+
+
+def environment(pid: int) -> dict[str, str]:
+    """The variables a process was started with. On macOS only those without blanks can be trusted."""
+    if MAC:
+        words = _run_ps("-Eww", "-o", "command=", "-p", str(pid)).split()
+    else:
+        try:
+            words = Path(f"/proc/{pid}/environ").read_text(errors="replace").split("\0")
+        except OSError:
+            return {}
+    return dict(word.split("=", 1) for word in words if "=" in word)
+
+
 def _from_proc(pid: int) -> Process | None:
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
@@ -59,8 +99,11 @@ def _from_ps(pid: int) -> Process | None:
 
 
 def _ps(pid: int, columns: str) -> str:
+    return _run_ps("-ww", "-o", columns, "-p", str(pid))
+
+
+def _run_ps(*options: str) -> str:
     try:
-        return subprocess.run(["/bin/ps", "-ww", "-o", columns, "-p", str(pid)], capture_output=True, text=True, timeout=5,
-                              env={**os.environ, "LC_ALL": "C"}).stdout
+        return subprocess.run(["/bin/ps", *options], capture_output=True, text=True, timeout=5, env={**os.environ, "LC_ALL": "C"}).stdout
     except (OSError, subprocess.SubprocessError):
         return ""

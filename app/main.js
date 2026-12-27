@@ -37,13 +37,19 @@ const antigravity = {
   question: `要连接 ${desktop.where}Antigravity（agy）吗？`, file: "~/.gemini 里加上浮窗的钩子和一个不显示内容的状态栏命令",
   checked: "agyChecked",
 };
+const codex = {
+  name: "Codex", asked: "codexAsked", connected: "codexConnected", connection: new Connection(HOOKS, undefined, "codex"),
+  question: `要连接 ${desktop.where}Codex 吗？`, file: "~/.codex/hooks.json 里加上浮窗的钩子",
+  then: "还差一步：重新启动 Codex，它会说有新的钩子要检查，请选「Trust all」。在那之前，Codex 不会有任何提醒。",
+  checked: "codexChecked",
+};
 const copilot = {
   name: "Copilot", asked: "copilotAsked", connected: "copilotConnected", connection: new Connection(HOOKS, undefined, "copilot"),
   question: `要连接 ${desktop.where}Copilot（VS Code）吗？`, file: "~/.copilot/hooks 里加一个浮窗自己的钩子文件",
   note: "已经打开的对话要新开才有提醒，或者完全退出 VS Code 再打开。",
   checked: "copilotChecked",
 };
-const agents = [claude, antigravity, copilot];
+const agents = [claude, antigravity, codex, copilot];
 let mailbox = null;
 let window = null;
 let shownAt = ""; // the display and the height there
@@ -52,7 +58,7 @@ let interactive = false;
 let typing = false;
 let tray = null;
 let muted = false;
-// { asked, connected: the version whose hooks are installed, the same for agy and copilot, agyChecked and
+// { asked, connected: the version whose hooks are installed, the same for the other agents, agyChecked, codexChecked and
 // copilotChecked: the version that did not find them, autoHide, finishSound: false if switched off }
 let settings = {};
 let sent = "";
@@ -187,7 +193,7 @@ function beat() {
 function update(now = Date.now()) {
   if (window.isDestroyed()) throw new Error("the window is gone");
   const view = { ...store.view(now), autoHide: Boolean(settings.autoHide) };
-  for (const { session, card } of view.rows) if (card?.type === "reply") card.asUser = desktop.canType(store.about(session));
+  for (const { session, source, card } of view.rows) if (card?.type === "reply") card.asUser = source === "Codex" || desktop.canType(store.about(session));
   const { needs } = view;
   const ring = chime.tick({
     needs: needs.map(({ key, session }) => ({ key, quiet: desktop.inFront(store.about(session)) })),
@@ -310,7 +316,9 @@ function remember(changes) {
 async function connect(agent) {
   try {
     await agent.connection.connect();
+    const isNew = !settings[agent.connected];
     remember({ [agent.asked]: true, [agent.connected]: app.getVersion() });
+    if (isNew && agent.then) await dialog.showMessageBox({ type: "info", title: "会话浮窗", message: `已经连接 ${agent.name}`, detail: agent.then, buttons: ["好"] });
   } catch (error) {
     await tell(`没有连接上 ${agent.name}`, error.message);
   }
@@ -341,7 +349,7 @@ async function setUpConnections() {
     }
     await offer(claude, status);
   }
-  for (const agent of [antigravity, copilot]) {
+  for (const agent of [antigravity, codex, copilot]) {
     if (!await undecided(agent) || settings[agent.checked] === app.getVersion()) continue;
     try {
       const status = await agent.connection.status();
