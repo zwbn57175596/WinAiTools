@@ -1,0 +1,21 @@
+TODO.md
+  s_ae1e5a41b749b8::t_ba1b89726df9ea 15
+docs/superpowers/specs/2026-12-24-codex-design.md
+  s_ae1e5a41b749b8::t_c787e98cfd2bb0 67-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "6d805ea79e94559019c3ad7c891b929047bd66a8",
+  "prompts": {},
+  "sessions": {
+    "s_ae1e5a41b749b8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_ae1e5a41b749b8",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
