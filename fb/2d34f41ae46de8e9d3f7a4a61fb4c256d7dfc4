@@ -1,0 +1,33 @@
+CLAUDE.md
+  s_cdc926257bf9c5::t_fef55a064091d9 34
+TODO.md
+  s_cdc926257bf9c5::t_800d2261ec961c 15
+app/package-lock.json
+  s_cdc926257bf9c5::t_c9449faa01877b 3,9
+app/package.json
+  s_cdc926257bf9c5::t_f8abc38b935fe8 3
+docs/spikes.md
+  s_cdc926257bf9c5::t_f348a8b670d06e 99-100
+docs/superpowers/specs/2026-12-24-codex-design.md
+  s_cdc926257bf9c5::t_6c2f4681b1026f 3,61-67
+hooks/codex_hook.py
+  s_cdc926257bf9c5::t_0578c8d60f5ee0 32-33,152-163,240-244,247-249
+hooks/tests/test_codex_hook.py
+  s_cdc926257bf9c5::t_45c95450c93219 145-146,151-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "fb2d34f41ae46de8e9d3f7a4a61fb4c256d7dfc4",
+  "prompts": {},
+  "sessions": {
+    "s_cdc926257bf9c5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_cdc926257bf9c5",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
