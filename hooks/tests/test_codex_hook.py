@@ -142,9 +142,21 @@ def test_queueing_passes_the_words_untouched(tmp_path):
 
 @pytest.mark.parametrize("arguments, expected", [
     (["codex"], True), (["codex", "resume", "--last"], True), (["codex", "-m", "x"], True), (["codex", "fix the app"], True),
-    (["codex", "exec", "hi"], False), (["codex", "app-server", "--listen"], False)])
+    (["codex", "exec", "hi"], False), (["codex", "app-server", "--listen"], False),
+    (["codex", "-a", "never", "exec", "-"], False), (["codex", "--search", "--model=x", "exec"], False), (["codex", "-m", "exec"], True), ([], True)])
 def test_tells_the_terminal_program_from_the_others(arguments, expected):
     assert codex_hook.is_interactive(arguments) is expected
+
+
+@pytest.mark.parametrize("arguments, expected", [
+    (["codex"], False), (["codex", "explain", "app-server"], False),
+    (["codex", "app-server", "--listen", "unix://", "--managed-daemon"], False), (["codex", "app-server", "--listen=unix://"], False),
+    (["codex", "-c", "features.code_mode_host=true", "app-server", "--analytics-default-enabled"], True),  # the VS Code extension
+    (["codex", "app-server", "--listen", "stdio://"], True), (["codex", "-a", "never", "exec", "-"], True)])
+def test_says_nothing_where_no_terminal_can_show_the_session(monkeypatch, arguments, expected):
+    monkeypatch.setattr(codex_hook, "session_process", lambda pid, lookup: 5)
+    monkeypatch.setattr(processes, "arguments", lambda pid: arguments)
+    assert codex_hook._headless() is expected
 
 
 def test_only_a_single_terminal_in_the_folder_is_certain(monkeypatch):
