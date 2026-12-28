@@ -174,7 +174,7 @@ for (const [action, behavior] of [["allow", { behavior: "allow" }], ["deny", { b
     const { root, seen, box } = setup(t);
     box.beat();
     const hook = spawn("/usr/bin/python3", [path.join(__dirname, "../../hooks/overlay_hook.py"), "permission"],
-      { env: { ...process.env, WINAITOOLS_OVERLAY_DIR: root, CLAUDE_CODE_ENTRYPOINT: "cli" } });
+      { env: { ...process.env, HOME: path.join(root, "home"), WINAITOOLS_OVERLAY_DIR: root, CLAUDE_CODE_ENTRYPOINT: "cli" } });
     let out = "";
     hook.stdout.on("data", (chunk) => (out += chunk));
     hook.stdin.end(JSON.stringify({ session_id: "s1", cwd: "/w/proj", hook_event_name: "PermissionRequest",

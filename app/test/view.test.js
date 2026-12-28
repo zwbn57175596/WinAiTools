@@ -532,3 +532,39 @@ test("an IDE conversation names the IDE on its buttons", async () => {
   await button("跳到 IDE").click();
   assert.deepEqual(await calls("jump"), [["s1"]]);
 });
+
+const idle = (session, extra = {}) => row({ session, label: session, level: "done", text: "好了。", idle: true, ...extra });
+const folded = (...rows) => ({ ...view(...rows), pill: rows.filter((r) => !r.idle).map((r) => r.level) });
+const labels = () => page.locator("#list .row .name").allInnerTexts();
+
+test("idle sessions share one line that opens on a click and folds again with the panel", async () => {
+  await push(folded(idle("a"), row({ level: "busy" }), idle("b")));
+  assert.equal(await page.locator("#pill i").count(), 1);
+  await open();
+  assert.deepEqual(await labels(), ["proj"]);
+  await page.getByRole("button", { name: /空闲 2 个/ }).click();
+  assert.deepEqual(await labels(), ["proj", "a", "b"]);
+  await page.locator(".row", { hasText: "b" }).getByRole("button", { name: "跳转" }).click();
+  assert.deepEqual(await calls("jump"), [["b"]]);
+  await page.mouse.move(220, 590);
+  await until(mode, "pill");
+  await open();
+  assert.deepEqual(await labels(), ["proj"]);
+});
+
+test("with idle sessions only there is still something to point at", async () => {
+  await push(folded(idle("a"), idle("b")));
+  assert.equal(await mode(), "pill");
+  assert.deepEqual(await page.locator("#pill i").evaluateAll((all) => all.map((node) => node.className)), ["idle"]);
+});
+
+test("a session with an unsent reply is not folded away", async () => {
+  await push(folded(idle("a", { idle: false, card: reply("好了。") })));
+  await open();
+  await page.getByRole("button", { name: /^a/ }).click();
+  await page.locator("textarea").fill("写了一半");
+  await page.getByRole("button", { name: "‹ 列表" }).click();
+  await push(folded(idle("a", { card: reply("好了。") }), idle("b")));
+  assert.deepEqual(await labels(), ["a"]);
+  assert.equal(await page.getByRole("button", { name: /空闲 1 个/ }).count(), 1);
+});

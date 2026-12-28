@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from overlay_ipc import Mailbox  # noqa: E402
+from session_watch import STATES  # noqa: E402
 
 
 class FakeApp:
@@ -50,6 +51,16 @@ class FakeApp:
         self._stop.set()
         for thread in self._threads:
             thread.join(2)
+
+
+@pytest.fixture(autouse=True)
+def own_home(tmp_path_factory, monkeypatch):
+    """The hooks register sessions in the home folder, and what they start there must not outlive the test for long."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    yield
+    for path in (home / STATES).glob("*.json"):
+        path.unlink()
 
 
 @pytest.fixture

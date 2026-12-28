@@ -37,7 +37,7 @@ button, textarea { font: inherit; color: inherit; background: none; border: 0; b
 i { display: block; flex: none; width: 8px; height: 8px; background: var(--busy); }
 i.need { background: var(--need); box-shadow: 0 0 8px var(--need); }
 i.done { background: var(--done); }
-i.stale { background: var(--stale); }
+i.stale, i.idle { background: var(--stale); }
 
 #pill { height: 100%; align-items: center; justify-content: center; gap: 6px; color: var(--dim); font: 11px/1 var(--mono); }
 [data-mode="tucked"] #pill { flex: none; height: 3px; gap: 2px; font-size: 0; }
@@ -64,7 +64,8 @@ time { flex: none; font-family: var(--mono); color: var(--dim); }
 .row .what { color: var(--dim); }
 .tag { flex: none; padding: 0 4px; border: 1px solid #17e9ff66; color: var(--busy); font: 10px/1.4 var(--mono); }
 .row.need .what { color: var(--need-text); }
-.row:hover { background: #17e9ff1c; }
+.row:hover, .fold:hover { background: #17e9ff1c; }
+.fold { display: block; width: 100%; padding: 8px 14px; border-top: 1px solid #ff2bd633; color: var(--dim); text-align: left; cursor: pointer; }
 
 #detail { display: none; min-height: 0; padding: 10px 14px 14px; border-top: 1px solid #ff2bd633; }
 [data-mode="open"][data-detail] #detail { display: flex; flex-direction: column; gap: 10px; }

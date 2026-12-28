@@ -45,6 +45,13 @@
 - 关屏或待机也会触发（用户在 0.3.2 上遇到）：Chromium 的窗口遮挡检测在关屏时把接收点击的子窗口 `Chrome_RenderWidgetHostHWND` 藏起来，而 `backgroundThrottling: false` 时亮屏后不再显示它，和 `hide()` 是同一个原因。用 `IsWindowVisible` 看这个子窗口就能判断，不用动鼠标。
 - 给自己的窗口发 `WM_POWERBROADCAST`（`GUID_SESSION_DISPLAY_STATUS`，先 0 后 1）可以模拟关屏再亮屏。加上 `--disable-features=CalculateNativeWinOcclusion` 后，子窗口一直可见。
 
+## 会话怎么结束（2026-12-28，Claude Code 2.1.358，macOS，隔离环境加假模型）
+
+- `/clear`：同一个进程里先 `SessionEnd`（旧编号，`clear`），再 `SessionStart`（新编号，`clear`）。
+- `/exit` 有 `SessionEnd`。终端没了时，进程自己退出前也会报 `SessionEnd`（`other`）。`kill -9` 什么都不报。
+- 后台会话：没用上的备用进程（`bg-spare`）不触发任何钩子，被用上后才有 `SessionStart`，钩子的上级就是这个进程。
+- 没试 `/resume`。
+
 ## Antigravity 命令行（2026-12-23 和 24，agy 1.6.2，隔离环境加假模型）
 
 - 设 `modelProvider: "gemini"`、`GEMINI_API_KEY` 和 `GOOGLE_GEMINI_BASE_URL` 就能让 `agy` 连本机的假模型，不用登录。但这样没有 `auto` 模式，会退回默认审批模式，所以 **`auto` 还没测过**。

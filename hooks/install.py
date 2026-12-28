@@ -23,7 +23,7 @@ import processes
 
 SOURCE = Path(__file__).resolve().parent
 FILES = ("overlay_hook.py", "overlay_ipc.py", "agy_hook.py", "agy_ide.py", "agy_rules.py", "codex_hook.py",
-         "copilot_hook.py", "copilot_log.py", "processes.py")
+         "copilot_hook.py", "copilot_log.py", "processes.py", "session_watch.py")
 MARKER = "winaitools/hooks/overlay_hook.py"
 HOME = Path.home() / ".local" / "share" / "winaitools"
 

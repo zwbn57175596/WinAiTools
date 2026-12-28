@@ -37,6 +37,24 @@ def test_a_dead_process_is_gone_even_before_it_is_collected(lookup):
     assert processes.find(child.pid) is None
 
 
+def test_tells_when_several_processes_started_at_once(lookup):
+    child = subprocess.Popen(["sleep", "30"])
+    dead = subprocess.Popen(["sleep", "30"])
+    dead.kill()
+    dead.wait()
+    try:
+        assert processes.started([child.pid, dead.pid]) == {child.pid: processes.find(child.pid).started}
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_no_answer_from_ps_does_not_mean_that_everything_is_dead(monkeypatch):
+    monkeypatch.setattr(processes, "MAC", True)
+    monkeypatch.setattr(processes, "_run_ps", lambda *options: "")
+    assert processes.started([7]) is None
+
+
 def test_reads_the_arguments(lookup):
     child = subprocess.Popen(["sleep", "30.5"])
     try:

@@ -53,7 +53,7 @@ docs/spikes.md            小试验的结论
 
 ```jsonc
 // events/<毫秒时间戳>-<8位随机hex>.json
-{"v":1,"kind":"start|end|prompt|tool|stop|failure|attention","session":"<session_id>","cwd":"/…",
+{"v":1,"kind":"start|end|alive|prompt|tool|stop|failure|attention","session":"<session_id>","cwd":"/…",
  "title":"", "agent":"", "text":"", "background":false}
 // agent：子代理事件才有值。text：tool=当前动作，stop=最后一段回复（末尾 4000 字），failure=报错，attention=事由
 // background：stop 时仍有后台任务

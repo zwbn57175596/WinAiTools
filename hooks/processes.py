@@ -25,6 +25,19 @@ def find(pid: int) -> Process | None:
     return _from_ps(pid) if MAC else _from_proc(pid)
 
 
+def started(pids: list[int]) -> dict[int, int | str] | None:
+    """When each of these processes was started, without those that are gone. None if it cannot be told."""
+    if not MAC:
+        found = {pid: find(pid) for pid in pids}
+        return {pid: process.started for pid, process in found.items() if process}
+    me = os.getpid()
+    lines = [line.split() for line in _run_ps("-o", "pid=,state=,lstart=", "-p", ",".join(map(str, [me, *pids]))).splitlines()]
+    known = {int(line[0]): " ".join(line[2:]) for line in lines if len(line) == 7 and not line[1].startswith("Z")}
+    if me not in known:
+        return None  # ps itself failed
+    return {pid: known[pid] for pid in pids if pid in known}
+
+
 def arguments(pid: int) -> list[str]:
     if MAC:
         return _ps(pid, "args=").split()

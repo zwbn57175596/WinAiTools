@@ -18,6 +18,7 @@ let view = { pill: [], banner: null, rows: [], autoHide: false };
 let opened = false;
 let selected = null; // { session, cardId, level, text }
 let pointerInside = false;
+let unfolded = false; // whether the idle sessions are listed one by one
 let typing = false;
 let interactive = false;
 let openTimer = null;
@@ -92,7 +93,8 @@ function setMode(mode) {
 function drawPill() {
   const shown = view.pill.length > PILL_DOTS ? view.pill.slice(0, PILL_DOTS - 1) : view.pill;
   const rest = view.pill.length - shown.length;
-  $("pill").replaceChildren(...shown.map((level) => el("i", { className: level })), ...(rest ? [`+${rest}`] : []));
+  const dots = shown.length ? shown : ["idle"]; // something to point at
+  $("pill").replaceChildren(...dots.map((level) => el("i", { className: level })), ...(rest ? [`+${rest}`] : []));
 }
 
 function drawBanner() {
@@ -121,23 +123,35 @@ function drawList() {
   // Rows keep their element across updates: a click is lost when its target is replaced halfway.
   const list = $("list");
   const old = new Map([...list.children].map((node) => [node.dataset.session, node]));
-  const rows = view.rows.map((row) => {
-    const node = old.get(row.session) ?? el("div", {},
-      el("button", { className: "open" }),
-      el("button", { className: "go", textContent: "跳转", onclick: () => jump(row.session) }));
-    node.dataset.session = row.session;
-    node.className = `row ${row.level}`;
-    const [open] = node.children;
-    open.onclick = () => select(row);
-    open.replaceChildren(
-      el("i", { className: row.level }),
-      el("span", { className: "name" }, el("span", { textContent: row.label }), ...tag(row)),
-      el("span", { className: "what", textContent: row.text }),
-      clock(row.since));
-    return node;
-  });
-  for (const node of [...list.children]) if (!rows.includes(node)) node.remove();
-  rows.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null); });
+  const isFolded = (row) => row.idle && !drafts.get(row.session);
+  const idle = view.rows.filter(isFolded);
+  const shown = view.rows.filter((row) => !isFolded(row));
+  const nodes = shown.map((row) => drawRow(row, old));
+  if (idle.length) {
+    const fold = old.get("") ?? el("button", { className: "fold", onclick: () => { unfolded = !unfolded; render(); } });
+    fold.dataset.session = "";
+    fold.textContent = `${unfolded ? "▾" : "▸"} 空闲 ${idle.length} 个`;
+    fold.setAttribute("aria-expanded", unfolded);
+    nodes.push(fold, ...(unfolded ? idle.map((row) => drawRow(row, old)) : []));
+  }
+  for (const node of [...list.children]) if (!nodes.includes(node)) node.remove();
+  nodes.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null); });
+}
+
+function drawRow(row, old) {
+  const node = old.get(row.session) ?? el("div", {},
+    el("button", { className: "open" }),
+    el("button", { className: "go", textContent: "跳转", onclick: () => jump(row.session) }));
+  node.dataset.session = row.session;
+  node.className = `row ${row.level}`;
+  const [open] = node.children;
+  open.onclick = () => select(row);
+  open.replaceChildren(
+    el("i", { className: row.level }),
+    el("span", { className: "name" }, el("span", { textContent: row.label }), ...tag(row)),
+    el("span", { className: "what", textContent: row.text }),
+    clock(row.since));
+  return node;
 }
 
 function tag({ source }) {
@@ -324,6 +338,7 @@ function open() {
 
 function close() {
   opened = false;
+  unfolded = false;
   problem = "";
   selected = null;
   setInteractive(false);
