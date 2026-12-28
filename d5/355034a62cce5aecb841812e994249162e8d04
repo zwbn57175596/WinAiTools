@@ -1,0 +1,59 @@
+CLAUDE.md
+  s_419809d93e869f::t_4a2537abf3c7c8 33
+app/main.js
+  s_419809d93e869f::t_7702b8297cae71 195,399
+app/package-lock.json
+  s_419809d93e869f::t_ee7af2fc5e2308 3,9
+app/package.json
+  s_419809d93e869f::t_0f8d3bf1940cc8 3
+app/renderer/style.css
+  s_419809d93e869f::t_5edebdf0ff76d0 40,67-68
+app/renderer/view.js
+  s_419809d93e869f::t_1e34c3304f7bc8 21,96-97,126-154,341
+app/src/store.js
+  s_419809d93e869f::t_915d4b031926d7 8-9,24,32-37,160,164-165,172,181-188,194,280,282
+app/test/mailbox.test.js
+  s_419809d93e869f::t_bc477cc7f44b47 177
+app/test/store.test.js
+  s_419809d93e869f::t_62b1ba4e88e5b5 513-568
+app/test/view.test.js
+  s_419809d93e869f::t_544b95d3bf7ccd 535-570
+docs/spikes.md
+  s_419809d93e869f::t_3432abe2826ada 48-54
+docs/superpowers/plans/2026-12-19-session-overlay.md
+  s_419809d93e869f::t_464d34c7562998 56
+docs/superpowers/specs/2026-12-28-session-watch-design.md
+  s_419809d93e869f::t_f853749f0b5c90 1-84
+hooks/install.py
+  s_419809d93e869f::t_9a37a8ace03afd 26
+hooks/overlay_hook.py
+  s_419809d93e869f::t_718fcf134c2330 4,19,228-244,259-267
+hooks/processes.py
+  s_419809d93e869f::t_69fe183a70939e 28-40
+hooks/session_watch.py
+  s_419809d93e869f::t_3f5e0b8a0841e5 1-157
+hooks/tests/conftest.py
+  s_419809d93e869f::t_289fd403bf8959 13,56-65
+hooks/tests/test_doctor.py
+  s_419809d93e869f::t_d3187876076812 141
+hooks/tests/test_processes.py
+  s_419809d93e869f::t_5765e1c4f16fc0 40-57
+hooks/tests/test_session_watch.py
+  s_419809d93e869f::t_1c233878ee7c4c 1-199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "d5355034a62cce5aecb841812e994249162e8d04",
+  "prompts": {},
+  "sessions": {
+    "s_419809d93e869f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_419809d93e869f",
+        "model": "unknown"
+      },
+      "human_author": "damon.zhao <damon.zhao@htx-inc.com>"
+    }
+  }
+}
