@@ -138,7 +138,7 @@ def test_a_try_goes_through_the_installed_hook(user, app, capsys, action, word):
     [request] = app.seen
     assert "不会" in request["detail"]
     kinds = [json.loads(path.read_text())["kind"] for path in sorted((app.root / "events").iterdir())]
-    assert kinds == ["start", "end"]
+    assert [kind for kind in kinds if kind != "alive"] == ["start", "end"]
 
 
 def test_a_try_that_nobody_answers_leaves_nothing_behind(user, app, capsys):

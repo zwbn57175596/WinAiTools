@@ -192,7 +192,7 @@ function beat() {
 
 function update(now = Date.now()) {
   if (window.isDestroyed()) throw new Error("the window is gone");
-  const view = { ...store.view(now), autoHide: Boolean(settings.autoHide) };
+  const view = { ...store.view(now, awake), autoHide: Boolean(settings.autoHide) };
   for (const { session, source, card } of view.rows) if (card?.type === "reply") card.asUser = source === "Codex" || desktop.canType(store.about(session));
   const { needs } = view;
   const ring = chime.tick({
@@ -396,7 +396,7 @@ async function uninstall() {
 
 function start() {
   mailbox = new Mailbox(path.join(HOME, "overlay"), {
-    onEvent: (event) => store.event(event, Date.now()),
+    onEvent: (event) => store.event(event, Date.now(), awake),
     onRequest,
     onDrop,
   }, app.getVersion());

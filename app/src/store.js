@@ -5,6 +5,8 @@ const STALE_AFTER = 30 * 60_000;
 const FORGET_AFTER = 24 * 60 * 60_000;
 const ORPHAN_AFTER = 60_000;
 const LEAVE_AFTER = 30 * 60_000; // conversations in an IDE are never closed, so a finished one has to leave by itself
+const UNHEARD_AFTER = 5 * 60_000; // whoever watches the sessions says every minute that they are alive
+const IDLE_AFTER = 30 * 60_000;
 const SAME_CALL = 2000; // the report of a call may arrive after the alert that it needs approval
 const LEVEL_ORDER = { need: 0, busy: 1, done: 2, stale: 3 };
 
@@ -19,6 +21,7 @@ const str = (value) => (typeof value === "string" ? value : "");
  * question card. Otherwise its own activity ("busy" or "done") decides. A card can be
  * "released": the overlay can no longer answer it, but the terminal is still waiting.
  * A reply card can be "kept": no hook waits for it, the reply is typed into the terminal.
+ * A session is "idle" when it finished a while ago and nobody needs to do anything about it.
  * An alert with a digest is about one tool call that only the terminal can approve.
  */
 class Store {
@@ -26,7 +29,12 @@ class Store {
   #alertCount = 0;
   #finishCount = 0;
 
-  event(event, now) {
+  /** `awake` is a clock that stands still while the computer sleeps. */
+  event(event, now, awake = now) {
+    if (event.kind === "alive" && event.session) {
+      this.#alive(event, now, awake);
+      return;
+    }
     const handler = {
       start: () => {},
       end: (s) => this.#sessions.delete(s.id),
@@ -149,18 +157,19 @@ class Store {
     return [...this.#sessions.values()].map((s) => s.finish).filter(Boolean);
   }
 
-  view(now) {
+  view(now, awake = now) {
     for (const s of this.#sessions.values()) {
       const orphaned = s.orphanSince !== null && s.level !== "busy" && now - s.orphanSince >= ORPHAN_AFTER;
       const left = ideOf(s) && s.level === "done" && !this.#need(s) && now - s.seen >= LEAVE_AFTER;
-      if (orphaned || left || now - s.seen >= FORGET_AFTER) this.#sessions.delete(s.id);
+      const gone = s.heard === null ? orphaned || now - s.seen >= FORGET_AFTER : awake - s.heard >= UNHEARD_AFTER;
+      if (gone || left) this.#sessions.delete(s.id);
     }
     const inOrder = [...this.#sessions.values()].map((s) => this.#row(s, now));
     const rows = [...inOrder].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] || (a.level === "need" ? a.since - b.since : 0));
     const waiting = rows.filter((row) => row.level === "need");
     const [first] = waiting;
     return {
-      pill: inOrder.map((row) => row.level),
+      pill: inOrder.filter((row) => !row.idle).map((row) => row.level),
       banner: first
         ? { session: first.session, project: first.label, text: first.text, since: first.since, more: waiting.length - 1 }
         : null,
@@ -169,12 +178,20 @@ class Store {
     };
   }
 
+  /** Its process is still there. That says nothing about what it does, so it may well be stale. */
+  #alive(event, now, awake) {
+    const known = this.#sessions.has(event.session);
+    const s = known ? this.#sessions.get(event.session) : this.#session(event, now);
+    if (!known) s.text = "空闲";
+    s.heard = awake;
+  }
+
   #session(message, now) {
     let s = this.#sessions.get(message.session);
     if (!s) {
       s = {
         id: message.session, cwd: "", title: "", level: "done", text: "", closing: "",
-        since: now, seen: now, alert: null, cards: [], orphanSince: null, tty: null, app: "", finish: "",
+        since: now, seen: now, alert: null, cards: [], orphanSince: null, heard: null, tty: null, app: "", finish: "",
         source: str(message.source), // "" is Claude Code
       };
       this.#sessions.set(s.id, s);
@@ -260,8 +277,9 @@ class Store {
     const stale = !need && s.level === "busy" && now - s.seen >= STALE_AFTER;
     const level = need ? "need" : stale ? "stale" : s.level;
     const project = projectOf(s.cwd);
+    const idle = level === "done" && !ideOf(s) && now - s.since >= IDLE_AFTER; // those in an IDE leave by themselves
     return {
-      session: s.id, source: s.source, project, label: this.#label(s, project), level,
+      session: s.id, source: s.source, project, label: this.#label(s, project), level, idle,
       text: oneLine(need?.text ?? s.text), since: need?.since ?? s.since, card: this.#card(s),
     };
   }

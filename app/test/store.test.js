@@ -510,3 +510,59 @@ test("neither background work nor an interrupt is a finish", () => {
   s.event(ev("interrupted"), 1);
   assert.deepEqual(s.finishes(), []);
 });
+
+const alive = (extra = {}) => ev("alive", { tty: 3, ...extra });
+
+test("a watched session stays for as long as it is alive, whatever happens to its hook", () => {
+  const s = new Store();
+  s.event(stop("好了。"), 0);
+  s.request(reply(), 1);
+  s.dropRequest(reply().id, 12 * HOUR);
+  s.event(alive(), 12 * HOUR);
+  assert.equal(s.view(12 * HOUR + 2 * MIN).rows.length, 1);
+  s.event(alive(), 30 * HOUR);
+  assert.equal(s.view(30 * HOUR + MIN).rows.length, 1);
+});
+
+test("a watched session goes when nothing is heard of it for 5 minutes, not counting sleep", () => {
+  const s = new Store();
+  s.event(ev("tool", { text: "x" }), 0, 0);
+  s.event(alive(), 0, 0);
+  assert.equal(s.view(9 * HOUR, 5 * MIN - 1).rows.length, 1); // slept in between
+  assert.equal(s.view(9 * HOUR, 5 * MIN).rows.length, 0);
+});
+
+test("being alive changes nothing else about a session", () => {
+  const s = new Store();
+  s.event(ev("tool", { text: "x" }), 0);
+  s.event(alive(), 29 * MIN);
+  assert.deepEqual([only(s, 30 * MIN).level, only(s, 30 * MIN).text], ["stale", "x"]);
+  s.request(perm(), 31 * MIN);
+  s.event(alive(), 32 * MIN);
+  assert.deepEqual([only(s, 32 * MIN).level, only(s, 32 * MIN).card.type], ["need", "permission"]);
+});
+
+test("a session that the overlay does not know comes back when it is alive", () => {
+  const s = new Store();
+  s.event(alive({ title: "t" }), 0);
+  assert.deepEqual([only(s, 1).level, only(s, 1).text, only(s, 1).project, s.about("s1").tty], ["done", "空闲", "proj", 3]);
+});
+
+test("a finished session is idle after 30 minutes and has no dot of its own", () => {
+  const s = new Store();
+  s.event(stop("好了。"), 0);
+  s.event(ev("tool", { session: "s2", text: "x" }), 0);
+  const idle = (now) => s.view(now).rows.map((row) => row.idle);
+  assert.deepEqual([idle(30 * MIN - 1), s.view(30 * MIN - 1).pill], [[false, false], ["done", "busy"]]);
+  assert.deepEqual([s.view(30 * MIN).rows.find((row) => row.session === "s1").idle, s.view(30 * MIN).pill], [true, ["stale"]]);
+  s.event(ev("prompt"), 31 * MIN);
+  assert.equal(s.view(31 * MIN).rows.find((row) => row.session === "s1").idle, false);
+});
+
+test("a session that waits for the user is never idle", () => {
+  const s = new Store();
+  s.event(stop("要提交吗？"), 0);
+  assert.equal(only(s, 2 * HOUR).idle, false);
+  s.dismiss("s1", 2 * HOUR);
+  assert.equal(only(s, 3 * HOUR).idle, true);
+});

@@ -1,6 +1,7 @@
 """Claude Code hook that talks to the Windows overlay.
 
 Usage: overlay_hook.py <event|question|permission|stop>, with the hook JSON on stdin.
+       overlay_hook.py watch, started by the hooks, notices when sessions are gone (see session_watch.py).
 Whatever goes wrong, it prints nothing and exits 0, so the terminal handles the prompt.
 """
 
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 import processes
+import session_watch
 from overlay_ipc import Mailbox, overlay_root
 
 DECISION_SECONDS = 7200
@@ -223,6 +225,23 @@ def terminal(pid: int | None, environ: Mapping[str, str]) -> int | None:
     return process.terminal if process else None
 
 
+def _register(payload: dict) -> None:
+    """Keeps track of which process shows the session, for session_watch.py."""
+    pid = session_process(os.getpid(), processes.find)
+    if pid is None:
+        return
+    register = session_watch.Register(Path.home() / session_watch.STATES)
+    session, title = payload["session_id"], _text(payload.get("session_title"))
+    if payload.get("hook_event_name") == "SessionEnd":
+        register.forget(pid, session)
+        return
+    known = register.get(pid)
+    if not known or known["session"] != session or title not in ("", known.get("title")):
+        register.note(pid, {"session": session, "cwd": _text(payload.get("cwd")), "title": title, **place(pid, os.environ)})
+    if not register.watched():
+        session_watch.start(Path(os.path.abspath(__file__)))
+
+
 def _session_watch() -> Callable[[], bool]:
     pid = session_process(os.getpid(), processes.find)
     return lambda: pid is None or processes.find(pid) is not None
@@ -237,7 +256,15 @@ def main() -> int:
         root = overlay_root()
         if root is None:
             return 0
-        code, out, err = run(sys.argv[1], json.loads(sys.stdin.buffer.read()), Mailbox(root))
+        if sys.argv[1] == "watch":
+            session_watch.watch(session_watch.Register(Path.home() / session_watch.STATES), Mailbox(root), Path(os.path.abspath(__file__)))
+            return 0
+        payload = json.loads(sys.stdin.buffer.read())
+        try:
+            _register(payload)
+        except Exception:
+            pass  # the list may be less accurate, but the hook still does its work
+        code, out, err = run(sys.argv[1], payload, Mailbox(root))
         sys.stdout.buffer.write(out.encode())
         sys.stdout.flush()
         sys.stderr.buffer.write(err.encode())
