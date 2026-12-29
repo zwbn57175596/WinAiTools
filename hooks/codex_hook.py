@@ -29,6 +29,8 @@ SOURCE = "Codex"
 WATCH_EVERY = 2
 QUEUE_SECONDS = 30
 NOT_INTERACTIVE = {"exec", "e", "review", "app-server", "exec-server", "mcp-server", "queue", "cloud", "apply"}
+TAKES_VALUE = {"-c", "--config", "--enable", "--disable", "--remote", "--remote-auth-token-env", "--env", "-i", "--image", "-m", "--model",
+               "--local-provider", "-p", "--profile", "-s", "--sandbox", "-C", "--cd", "--add-dir", "-a", "--ask-for-approval"}
 PLAN_QUESTION = "request_user_input"
 FAILED = "你在浮窗里的回复没有送到，请到终端里重新发一次"
 
@@ -147,7 +149,18 @@ def find_clients(folder: str) -> list[Client]:
 
 
 def is_interactive(arguments: list[str]) -> bool:
-    return not NOT_INTERACTIVE.intersection(arguments[1:3])
+    return _command(arguments) not in NOT_INTERACTIVE
+
+
+def _command(arguments: list[str]) -> str:
+    """The first word that is neither an option nor an option's value: a subcommand, or the start of a prompt."""
+    words = iter(arguments[1:])
+    for word in words:
+        if word in TAKES_VALUE:
+            next(words, None)
+        elif not word.startswith("-"):
+            return word
+    return ""
 
 
 def _running(client: Client) -> bool:
@@ -224,10 +237,16 @@ def main() -> None:
 
 
 def _headless() -> bool:
-    """Whether `codex exec` or the like runs this hook itself."""
+    """Whether no terminal can show this session: `codex exec` or the like runs the hook, or the Codex of an IDE does.
+
+    An IDE has an app server of its own, and shows nothing while a hook waits. The one that all terminals share
+    listens on a socket.
+    """
     pid = session_process(os.getpid(), processes.find)
     arguments = processes.arguments(pid) if pid else []
-    return bool(NOT_INTERACTIVE.difference({"app-server"}).intersection(arguments[1:3]))
+    if _command(arguments) == "app-server":
+        return not any("unix:" in word for word in arguments)
+    return not is_interactive(arguments)
 
 
 if __name__ == "__main__":
